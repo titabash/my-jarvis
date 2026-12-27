@@ -1,91 +1,127 @@
-<p align="center"><img src="design/icon-preview.png" width="128" alt=""></p>
+<p align="center"><img src="design/icon-preview.png" width="128" alt="MyJARVIS icon"></p>
 
-# MyJARVIS
+<h1 align="center">MyJARVIS</h1>
 
-**A voice agent for XREAL Aura glasses that you name yourself.** Hold the Home button, say what you want, and it reads and
-operates the apps floating around you. A small glowing core at the top right shows what it is doing, and folds away when it is done.
+<p align="center">
+  A voice agent for <b>XREAL Aura</b> glasses that operates your apps for you.<br>
+  <a href="README.ja.md">日本語</a>
+</p>
 
-[日本語](README.ja.md)
+Hold the Home button on your glasses and say what you want. MyJARVIS reads the apps floating around you, taps, scrolls and
+types on your behalf, and answers out loud. A small glowing core at the top right of your view shows what it is doing, then
+disappears.
 
-> **Experimental.** Made for and tried on one pair of XREAL Aura glasses (Android XR, Android 14). The app's own texts are in
-> Japanese only. There is no ready-made APK: you build it yourself.
+> [!WARNING]
+> **This is an experimental personal project.** It has been tried on a single pair of XREAL Aura glasses (Android XR,
+> Android 14). The app's interface is in Japanese only, and there is no prebuilt APK: you build it yourself.
 
-## What it does
+## Features
 
-- **Hands-free start**: once it is your standard assistant, holding the glasses' Home button starts listening. What you say is sent when you stop talking.
-- **Operates apps**: opens apps, reads, taps, long-presses, scrolls, types, goes back, resizes or closes panels, sets the volume.
-- **Shows its state**: the core moves differently while it listens, sends, thinks, looks and answers. Nothing stays in view while it is idle.
-- **Your name for it**: the first start asks what to call the agent.
-- **"What is this?"**: can take one picture, only to answer what you just asked. Off until you allow it. *(Not yet confirmed on the real glasses.)*
+| | |
+|---|---|
+| **Talk from any app** | Once it is your default assistant, hold the Home button to start. Your request is sent when you stop talking, and you can follow up for 20 seconds after an answer without holding the button again. |
+| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume. |
+| **Status at a glance** | The core moves differently while it listens, sends, thinks, looks and speaks. Nothing is shown while it is idle. |
+| **A name you choose** | You name the agent the first time you open the app, and can rename it later. |
+| **"What is this?"** | Takes one photo when your question needs it. Off until you allow it. *Not yet verified on real glasses.* |
 
-The thinking is done by [Muse](https://gadgets.muse.ai/), Meta's agent, through your own Muse account.
+## How it works
 
-## What leaves your glasses
+```mermaid
+flowchart LR
+    You -- voice --> App[MyJARVIS<br>on the glasses]
+    App -- "voice, panel text, images" --> Muse[Your Muse<br>on Meta's servers]
+    Muse -- "commands, spoken answer" --> App
+    App -- accessibility service --> Apps[Apps on the glasses]
+```
 
-While the connection is on, Muse, on Meta's servers, can receive:
+MyJARVIS is the ears, eyes and hands. The thinking is done by [Muse](https://gadgets.muse.ai/), Meta's AI agent, using your
+own account. The app connects to it with a Kotlin implementation of the
+[Muse Gadget SDK](https://github.com/meta/muse-gadget-sdk) protocol.
 
-- the text on open panels, and pictures of single panels;
-- your voice, from the start signal until you stop talking;
-- one camera picture for a question that needs it, if you allowed the camera.
+## Privacy and safety
 
-The latest panel picture and camera picture stay in your Muse's files until replaced or deleted. This project runs no server
-and collects nothing. **Close the apps you do not want Muse to see**, and switch the connection off when you do not need it.
+While connected, the following can be sent to your Muse on Meta's servers:
 
-Buttons that look like they send, buy, delete or agree are meant to be pressed only after you say yes. That check is a list of words
-plus instructions to the agent. It can miss, so do not rely on it for anything serious.
+- **Screen**: text on any open app panel, and images of individual panels.
+- **Voice**: what you say after the start sound, and in the 20 seconds after an answer while the core shows that it is listening.
+- **Camera**: one photo per request at most, only if you turned the camera on.
 
-## What you need
+The latest panel image and the latest photo stay in your Muse's files until they are replaced or deleted. This project has no
+server of its own and collects no data.
 
-- XREAL Aura glasses with USB debugging on, and a computer with JDK 17 and the Android SDK (platform 36)
-- the Muse app on a phone, for pairing
-- your own [Muse SDK token](https://gadgets.muse.ai/settings/sdk-tokens)
+> [!IMPORTANT]
+> - **Close any app you don't want Muse to see**, and disconnect when you are not using it.
+> - The agent is meant to ask before pressing buttons that send, buy, delete or agree to something. This relies on a word
+>   list and on instructions to the agent, so **it can miss some**. Don't leave it alone with anything important.
 
-Read Meta's [SDK token terms](https://gadgets.muse.ai/sdk-terms) first. Among other things they allow personal, non-commercial use
-only, and limit how devices that carry a token may be passed on. Never put your token in an issue, a commit or an APK you share.
+## Requirements
 
-## Set up
+- XREAL Aura glasses with USB debugging enabled
+- A computer with JDK 17 and the Android SDK (platform 36). The helper scripts need Bash.
+- A phone with the Muse app, for pairing
+- Your own [Muse SDK token](https://gadgets.muse.ai/settings/sdk-tokens)
 
-1. Build and install:
+Please read Meta's [SDK token terms](https://gadgets.muse.ai/sdk-terms) before you start. They allow personal, non-commercial
+use only and restrict sharing devices that contain a token. **Never put your token in an issue, a commit or an APK you share.**
+
+## Getting started
+
+The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/path/to/adb` in front of them.
+
+1. **Build and install.** Connect the glasses over USB, then run:
 
    ```bash
    ./gradlew installDebug
    ```
 
-2. Allow it to operate the screen. If the accessibility settings on the glasses do not offer the switch, use USB:
+2. **Allow screen control.** If you can't turn the service on in the glasses' accessibility settings, do it over USB:
 
    ```bash
    scripts/enable-control.sh
    ```
 
-3. Open the app. It asks for a name and shows how to make it the standard assistant. This replaces Gemini on the Home button; you can switch back on the same screen.
-4. Enter the token under 設定 (Settings) → SDKトークン, or send it over USB without showing it:
+3. **Open the app** and follow the introduction to name your agent and make MyJARVIS the default assistant. It takes the place
+   of Gemini on the Home button; you can switch back on the same settings screen.
+
+4. **Add your SDK token** in the app under 設定 (Settings) → SDKトークン (SDK token). To avoid typing it on the glasses, send it
+   over USB. The input is hidden, and the app encrypts the token on the glasses:
 
    ```bash
    scripts/set-token.sh
    ```
 
-5. Press ペアリング (Pair) there, and add the device in the Muse app on your phone: Settings → Devices.
-6. Back on the main screen press 接続する (Connect).
+5. **Pair.** On the same screen press ペアリング (Pair). Then, in the Muse app on your phone, go to Settings → Devices and add
+   the glasses.
 
-## Known limits
+6. **Connect.** Go back to the main screen and press 接続する (Connect). Hold the Home button and start talking.
 
-- **A sleeping Muse needs the phone.** Meta's server does not let devices like this wake it yet. The app asks you to open the Muse app when that happens.
-- Android does not let apps move panels in the room, so the agent cannot either.
-- It cannot operate full 3D scenes, and does not type passwords.
-- It is not meant for Google Play, whose [accessibility rules](https://support.google.com/googleplay/android-developer/answer/10964491) do not allow an agent that plans and acts by itself.
+## Known limitations
 
-## For developers
+- **If your Muse is asleep, you need your phone to wake it.** Meta's server does not yet accept wake requests from gadgets
+  like this one. When that happens, the app asks you to open the Muse app.
+- The agent can't move panels around the room, because Android doesn't allow apps to do that.
+- It can't operate immersive 3D apps, and it doesn't enter passwords.
+- It can't be published on Google Play, whose
+  [accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491) prohibits apps that plan and
+  carry out actions on their own.
+
+## Development
 
 ```bash
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-- `MUSE_SDK=<checkout of meta/muse-gadget-sdk> scripts/interop.sh` runs the client against Meta's own protocol code (needs `uv`).
-- `scripts/probe.sh` runs single operations over USB.
-- `scripts/build-wakeword.sh` builds the optional "Hey Muse" detector, which is not included. Without it the switch is hidden.
-- `appName=` and `agentName=` in `local.properties` set your own names for your own build.
+| Script or setting | Purpose |
+|---|---|
+| `scripts/interop.sh` | Tests the client against Meta's own protocol code. Needs `uv`, and `MUSE_SDK` set to a checkout of the SDK. |
+| `scripts/probe.sh` | Runs a single operation on the glasses over USB. |
+| `scripts/build-wakeword.sh` | Builds the optional "Hey Muse" detector, which is not included. Without it, the option is hidden. |
+| `appName`, `agentName` in `local.properties` | Change the app's name and the agent's default name in your own build. |
 
 ## License
 
-[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for what comes from the Muse Gadget SDK. An independent project, not made,
-endorsed or supported by Meta, XREAL, Google, Marvel or Disney; their names belong to them.
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the parts based on the Muse Gadget SDK.
+
+This is an independent project. It is not made, endorsed or supported by Meta, XREAL, Google, Marvel or Disney. All trademarks
+belong to their respective owners.
