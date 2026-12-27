@@ -22,7 +22,7 @@ disappears.
 | **Talk from any app** | Once it is your default assistant, hold the Home button to start. Your request is sent when you stop talking, and you can follow up for 20 seconds after an answer without holding the button again. |
 | **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume. |
 | **Status at a glance** | The core moves differently while it listens, sends, thinks, looks and speaks. Nothing is shown while it is idle. |
-| **A name you choose** | You name the agent the first time you open the app, and can rename it later. |
+| **A name you choose** | It answers to **JARVIS** out of the box. Pick another name the first time you open the app, or change it later. |
 | **"What is this?"** | Takes one photo when your question needs it. Off until you allow it. *Not yet verified on real glasses.* |
 
 ## How it works
