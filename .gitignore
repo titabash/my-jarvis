@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+out/
+/app/src/main/jniLibs/
+/.idea/
+*.jks
+*.keystore
+sdk_token*
+/WAKEWORD-ATTRIBUTION.md

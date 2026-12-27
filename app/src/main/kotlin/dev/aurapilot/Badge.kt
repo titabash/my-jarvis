@@ -1,0 +1,100 @@
+package dev.aurapilot
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
+
+/** The core at the top right, over any app, from talking to it until its answer has been spoken. It takes no touches. */
+class Badge(private val service: AccessibilityService) {
+    private val muse = Muse.get(service)
+    private val main = Handler(Looper.getMainLooper())
+    private val windows = service.getSystemService(WindowManager::class.java)
+    private var core: CoreView? = null
+    private var sheet: View? = null
+    private var notice: View? = null
+    private val refresh: () -> Unit = { main.post(::sync) }
+
+    fun open() { muse.watchers += refresh; refresh() }
+    fun close() { muse.watchers -= refresh; main.post { remove() } }
+
+    private fun sync() {
+        val preview = previewUntil - SystemClock.elapsedRealtime()
+        if (PilotService.current !== service) return remove()
+        if (preview > 0) main.postDelayed(::sync, preview)
+        if (!muse.isTalking && !muse.waking && preview <= 0) { showNotice(false); core?.present = false; return }
+        val view = core ?: CoreView(service).also { view ->
+            view.small = true
+            view.level = { muse.voice.level }
+            view.presence = 0f
+            view.onGone = ::remove
+            // Android XR cuts one panel to the size of everything drawn here and keeps its middle in front of the eyes.
+            // So an empty sheet that lets every touch through carries the core in its corner, away from the middle.
+            val sheet = View(service).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            try {
+                windows.addView(sheet, layout(WIDTH, HEIGHT).apply { title = "Agent sheet" })
+                this.sheet = sheet
+                windows.addView(view, layout(CORE, CORE).apply { title = "Agent core" })
+                core = view
+            } catch (e: RuntimeException) { Log.w("AuraPilot", "no core: $e"); return remove() }
+        }
+        view.present = true
+        showNotice(muse.askingForApp || preview > 0 && previewMood == CoreView.Mood.OFFLINE)
+        view.mood = if (muse.isTalking || muse.waking) muse.mood else previewMood
+        view.contentDescription = when (view.mood) {
+            CoreView.Mood.LISTENING -> "録音中"
+            CoreView.Mood.SENDING -> "送信中"
+            CoreView.Mood.SPEAKING -> "返事中"
+            CoreView.Mood.LOOKING -> "撮影中"
+            CoreView.Mood.CONNECTING -> "接続中"
+            else -> "考え中"
+        }
+    }
+
+    /** Below the core, only while the user has to open the Muse app. */
+    private fun showNotice(wanted: Boolean) {
+        if (wanted == (notice != null)) return
+        if (!wanted) { runCatching { windows.removeView(notice) }; notice = null; return }
+        val text = TextView(service).apply {
+            setText(R.string.open_muse)
+            setTextColor(Hud.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f)
+            setPadding(28, 20, 28, 20)
+            background = GradientDrawable().apply { setColor(0xE6061018.toInt()); cornerRadius = 24f; setStroke(2, Hud.CYAN) }
+        }
+        val size = WindowManager.LayoutParams.WRAP_CONTENT
+        try { windows.addView(text, layout(size, size).apply { title = "Agent notice"; y = CORE + 8 }); notice = text }
+        catch (e: RuntimeException) { Log.w("AuraPilot", "no notice: $e") }
+    }
+
+    private fun layout(width: Int, height: Int) = WindowManager.LayoutParams(width, height,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        .apply { gravity = Gravity.TOP or Gravity.END }
+
+    private fun remove() {
+        showNotice(false)
+        listOfNotNull(core, sheet).forEach { runCatching { windows.removeView(it) } }
+        core = null
+        sheet = null
+    }
+
+    internal companion object {
+        /** Until then the core shows without any recording, to check it. */
+        @Volatile var previewUntil = 0L
+        @Volatile var previewMood = CoreView.Mood.LISTENING
+        /** Pixels; about 0.38 mm each, a little over half a meter away. The wearer saw the core well with these. */
+        private const val WIDTH = 1_240
+        private const val HEIGHT = 660
+        private const val CORE = 160
+    }
+}

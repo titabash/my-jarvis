@@ -1,0 +1,14 @@
+MyJARVIS
+Copyright 2026 titabash
+
+MyJARVIS is an independent project. It is not made, endorsed or supported by Meta, XREAL, Google, Marvel or Disney.
+
+This app speaks the gadget protocol of the Muse Gadget SDK (https://github.com/meta/muse-gadget-sdk,
+Copyright (c) Meta Platforms, Inc. and affiliates, Apache License 2.0). The code in
+app/src/main/kotlin/dev/aurapilot/link follows that SDK's Linux client and protocol documents.
+app/src/test/resources/link_pairing_v5.json and reply_text_v1.json are copied from it unchanged.
+
+Optional, not included here: scripts/build-wakeword.sh builds libmuse_wakeword.so from that SDK's Hey Muse detector and
+model (Apache License 2.0), ExecuTorch (BSD 3-Clause), ESP-NN (Apache License 2.0) and esp-micro-speech-features /
+TensorFlow Lite Micro (Apache License 2.0). The script also writes WAKEWORD-ATTRIBUTION.md with the training data credits;
+whoever distributes an app with that library has to pass on those credits and licenses.

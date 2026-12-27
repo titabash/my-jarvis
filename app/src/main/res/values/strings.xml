@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_description">画面の文字を読み、タップ、スクロール、パネルのスクリーンショットを行います。「接続する」をオンにしている間は、操作に必要な画面の内容を、接続先のサービス（MetaのMuse）へ送信します。オフの間は送信しません。</string>
+    <string name="run">4つの操作を試す</string>
+    <string name="service_off">画面操作の許可がオフです（USB経由でオンにします）</string>
+    <string name="running">実行中…</string>
+    <string name="target">押すテスト</string>
+    <string name="connect">接続する</string>
+    <string name="disconnect">接続を止める</string>
+    <string name="pair">ペアリング</string>
+    <string name="cancel_pairing">ペアリングを中止</string>
+    <string name="token">SDKトークン</string>
+    <string name="token_hint">mgst_ で始まるトークン</string>
+    <string name="token_invalid">トークンの形式が違います</string>
+    <string name="save">保存</string>
+    <string name="cancel">キャンセル</string>
+    <string name="consent_title">画面の内容を外部のサービスへ送ります</string>
+    <string name="consent">接続中は、開いているアプリの文字とパネルの画像を、接続先のサービス（MetaのMuse）が読めます。設定の変更や文字入力を含む操作もできます。見せたくないアプリは閉じてください。話しかけたときは、話し終わるまでの声もMuseへ送ります。</string>
+    <string name="wake_title">呼びかけの待ち受け</string>
+    <string name="wake_consent">オンの間はマイクが動き続け、電池も早く減ります。呼ばれるまでの音はこのグラスの中だけで調べ、保存も送信もしません。「Hey Muse」に反応した後の声だけを接続先のサービス（MetaのMuse）へ送ります。返事の後も数秒マイクで聞き、続けて話した声を送ります。似た言葉に間違って反応することもあります。</string>
+    <string name="wake_on">オンにする</string>
+    <string name="sensitivity_about">英語の発音で「Hey Muse」と呼びます。反応しにくいときは感度を上げます（間違って反応することも増えます）。</string>
+    <string name="sensitivity_normal">感度: 標準</string>
+    <string name="sensitivity_high">感度: 高</string>
+    <string name="sensitivity_highest">感度: 最高</string>
+    <string name="tile">%1$sに話す</string>
+    <string name="assistant_about">Auraの標準アシスタントを%1$sにすると、グラスのホームボタンの長押しで話しかけられます。Geminiに戻すときも同じ画面で選べます。</string>
+    <string name="shortcut_about">本体の音量＋と−を同時に長押しすると、どのアプリの使用中でも聞き取りが始まります。答えのあとは、呼びかけなしで20秒以内に続けて話せます。</string>
+    <string name="tile_about">クイック設定の「（エージェント名）に話す」を押すと、どのアプリの使用中でも聞き取りが始まります。話し終えると自動で送ります。</string>
+    <string name="senses_about">親指と中指のピンチは、%1$sを操作している間だけ使えます。手の位置はこのグラスの中だけで調べ、保存も送信もしません。</string>
+    <string name="checks_about">読む・押す・スクロール・スクショを、この画面だけで試します。</string>
+    <string name="camera_title">見ているものを写真で送る</string>
+    <string name="camera_consent">「これ何？」のように、答えるのに見る必要があるときだけ、グラスのカメラで写真を1枚撮り、接続先のサービス（MetaのMuse）へ送ります。1回の話しかけにつき最大1枚です。撮るときは、コアの動きとシャッター音でお知らせします。\n\n写真はこのグラスには残りませんが、Museのファイルに最新の1枚が残ります。周りの人や書類も写ることがあります。「設定」でいつでもオフにできます。</string>
+    <string name="camera_on">許可へ進む</string>
+    <string name="camera_about">「これ何？」と話しかけると、写真を1枚だけ撮って答えます。普段カメラは動きません。</string>
+    <string name="open_muse">接続先のMuseが眠っています\nスマホのMuseアプリを開いてください</string>
+    <string name="open_muse_spoken">接続先のミューズが眠っています。スマホのミューズアプリを開いてください。</string>
+    <string name="tile_plain">エージェントに話す</string>
+    <string name="name_about">画面に表示する名前です。あとから「設定」で変えられます。</string>
+    <string name="assistant_steps">グラスのホームボタンを長押しすると、いつでも%1$sに話せるようになります。\n\n「設定を開く」→「デフォルトのアシスタント アプリ」→「%2$s」の順に選び、この画面に戻ってください。\n\n長押しで開くアシスタントは、今のもの（Geminiなど）から切り替わります。同じ画面でいつでも戻せます。</string>
+    <string name="assistant_done">グラスのホームボタンの長押しで話しかけられます。</string>
+    <string name="ready_home">グラスのホームボタンを長押しして、合図の音のあとに%1$sへ話しかけてください。話し終わると自動で送ります。\n\n次の画面から、まだ済んでいない接続や許可の確認が順に出ます。</string>
+    <string name="ready_app">このアプリの中央をタップすると、%1$sに話せます。ホームボタンの長押しで話したくなったら、「設定」から標準アシスタントに選べます。\n\n次の画面から、まだ済んでいない接続や許可の確認が順に出ます。</string>
+</resources>
