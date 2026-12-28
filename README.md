@@ -20,10 +20,16 @@ disappears.
 | | |
 |---|---|
 | **Talk from any app** | Once it is your default assistant, hold the Home button to start. Your request is sent when you stop talking, and you can follow up for 20 seconds after an answer without holding the button again. |
-| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume. |
+| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume. Drag things inside an app and set sliders.\* |
 | **Status at a glance** | The core moves differently while it listens, sends, thinks, looks and speaks. Nothing is shown while it is idle. |
 | **A name you choose** | It answers to **JARVIS** out of the box. Pick another name the first time you open the app, or change it later. |
-| **"What is this?"** | Takes one photo when your question needs it. Off until you allow it. *Not yet verified on real glasses.* |
+| **"What is this?"** | Takes one photo, draws a glowing outline around the thing in front of you, and puts the answer in a bubble that stays beside it in the room. Off until you allow the camera. |
+| **View scan** | Say "scan": for about 20 seconds, frames and names appear on the things around you. It knows about 80 everyday kinds of things.\* |
+| **Pictures in front of you** | Ask for a picture and the agent can show one from its files, fixed in the room.\* |
+
+\* *Built and covered by automated tests, but not yet fully verified on real glasses.*
+
+"What is this?", the scan and pictures use the whole space around you, so your other apps are hidden while they are shown.
 
 ## How it works
 
@@ -46,6 +52,10 @@ While connected, the following can be sent to your Muse on Meta's servers:
 - **Screen**: text on any open app panel, and images of individual panels.
 - **Voice**: what you say after the start sound, and in the 20 seconds after an answer while the core shows that it is listening.
 - **Camera**: one photo per request at most, only if you turned the camera on.
+
+The scan works differently: the camera runs for its whole 20 seconds, but the video is processed on the glasses. Neither the
+video nor the names it finds are stored or sent. Outlines are also worked out on the glasses, and your head position is used
+only to keep things in place.
 
 The latest panel image and the latest photo stay in your Muse's files until they are replaced or deleted. This project has no
 server of its own and collects no data.
@@ -100,7 +110,7 @@ The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/p
 
 - **If your Muse is asleep, you need your phone to wake it.** Meta's server does not yet accept wake requests from gadgets
   like this one. When that happens, the app asks you to open the Muse app.
-- The agent can't move panels around the room, because Android doesn't allow apps to do that.
+- The agent can't move app panels around the room: we found no way for an app to do that. You can still move them by hand.
 - It can't operate immersive 3D apps, and it doesn't enter passwords.
 - It can't be published on Google Play, whose
   [accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491) prohibits apps that plan and
@@ -121,7 +131,8 @@ The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/p
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the parts based on the Muse Gadget SDK.
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the parts based on the
+Muse Gadget SDK and for the bundled MediaPipe models.
 
 This is an independent project. It is not made, endorsed or supported by Meta, XREAL, Google, Marvel or Disney. All trademarks
 belong to their respective owners.
