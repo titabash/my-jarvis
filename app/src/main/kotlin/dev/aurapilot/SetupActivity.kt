@@ -30,6 +30,7 @@ class SetupActivity : Activity() {
     private lateinit var pinch: Button
     private lateinit var camera: Button
     private lateinit var name: Button
+    private lateinit var effects: Button
     private lateinit var runButton: Button
     private val refresh: () -> Unit = { runOnUiThread(::show) }
 
@@ -52,6 +53,7 @@ class SetupActivity : Activity() {
         }
         runButton = pill(getString(R.string.run)) { runChecks() }
         name = pill("") { rename() }
+        effects = pill("") { muse.effectsWanted = !muse.effectsWanted; show() }
         var presses = 0
         val target = pill(getString(R.string.target)) { (it as Button).text = "${getString(R.string.target)} ${++presses}" }
         val rows = LinearLayout(this).apply {
@@ -80,7 +82,19 @@ class SetupActivity : Activity() {
             addView(label(16f).apply { text = getString(R.string.senses_about, getString(R.string.app_name)) })
             addView(row(pinch))
             addView(label(16f).apply { setText(R.string.camera_about) })
-            addView(row(camera))
+            addView(row(camera, pill("視界スキャンを試す") { button ->
+                val service = PilotService.current
+                (button as Button).text = when {
+                    service == null -> getString(R.string.service_off)
+                    service.scan.start() == null -> "スキャン中"
+                    else -> "先にカメラをオンにしてください"
+                }
+                button.postDelayed({ button.text = "視界スキャンを試す" }, 4_000)
+            }))
+            addView(label(16f).apply { setText(R.string.room_about) })
+            addView(row(pill("吹き出しを試す") { PilotService.current?.look?.preview(getString(R.string.room_sample)) }))
+            addView(label(16f).apply { setText(R.string.effects_about) })
+            addView(row(effects))
             addView(label(16f).apply { text = getString(R.string.assistant_about, getString(R.string.app_name)) })
             addView(row(pill("アシスタントを選ぶ") { startActivity(android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) }))
             addView(label(16f).apply { setText(R.string.shortcut_about) })
@@ -110,6 +124,8 @@ class SetupActivity : Activity() {
         val sees = muse.cameraWanted && granted(Manifest.permission.CAMERA)
         camera.text = "カメラ  ${if (sees) "オン" else "オフ"}"
         camera.lit(sees)
+        effects.text = "操作の演出  ${if (muse.effectsWanted) "オン" else "オフ"}"
+        effects.lit(muse.effectsWanted)
         sensitivity.lit(muse.sensitivity > 0)
     }
 

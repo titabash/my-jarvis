@@ -23,10 +23,23 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
+/** The picture without the empty space some cameras leave behind it: everything up to the last end mark. */
+fun trimmed(jpeg: ByteArray): ByteArray {
+    var end = jpeg.size
+    while (end > 0 && jpeg[end - 1] == 0.toByte()) end--
+    for (i in end downTo 2) if (jpeg[i - 2] == 0xFF.toByte() && jpeg[i - 1] == 0xD9.toByte()) return if (i == jpeg.size) jpeg else jpeg.copyOf(i)
+    return jpeg // no end mark: leave it alone
+}
+
 /** One still of what the wearer sees. The camera is on for that picture only, and the picture is never stored on the glasses. */
 class RoomCamera(private val context: Context) {
+    /** When the picture was taken, on the clock of SystemClock.elapsedRealtimeNanos. */
+    @Volatile var takenAt = Long.MAX_VALUE
+        private set
+
+    /** [notBefore]: the camera gets ready at once, but takes nothing earlier than that, on the clock of SystemClock.uptimeMillis. */
     @SuppressLint("MissingPermission") // the caller checks
-    fun take(): ByteArray {
+    fun take(notBefore: Long = 0): ByteArray {
         val manager = context.getSystemService(CameraManager::class.java)
         val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
             ?: throw IOException("no camera")
@@ -69,8 +82,10 @@ class RoomCamera(private val context: Context) {
                             override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
                                 val exposure = result.get(CaptureResult.CONTROL_AE_STATE)
                                 val settled = ++frames >= 8 && exposure != CaptureResult.CONTROL_AE_STATE_SEARCHING && exposure != CaptureResult.CONTROL_AE_STATE_PRECAPTURE
-                                if (taken || !settled && SystemClock.uptimeMillis() - since < SETTLE_MS) return
+                                val now = SystemClock.uptimeMillis()
+                                if (taken || now < notBefore || !settled && now - since < SETTLE_MS) return
                                 taken = true
+                                takenAt = SystemClock.elapsedRealtimeNanos()
                                 guard {
                                     session.capture(device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                                         addTarget(jpeg.surface)
@@ -84,7 +99,7 @@ class RoomCamera(private val context: Context) {
                     }
                 }
             }, handler)
-            return done.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            return trimmed(done.get(TIMEOUT_MS, TimeUnit.MILLISECONDS))
         } catch (e: ExecutionException) { throw IOException(e.cause?.message ?: "camera failed", e)
         } catch (e: TimeoutException) { throw IOException("the camera gave no picture in time", e)
         } finally {

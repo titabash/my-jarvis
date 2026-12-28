@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenModelTest {
+    @Test fun `a place in percent lies in the panel, also at its edges`() {
+        val box = Box(0, 32, 1_000, 832)
+        assertEquals(500 to 432, pointIn(box, 50.0, 50.0))
+        for ((x, y) in listOf(pointIn(box, 0.0, 0.0), pointIn(box, 100.0, 100.0), pointIn(box, -5.0, 300.0))) assertTrue(box.contains(x, y))
+    }
+    @Test fun `what lies at a place is known by its texts, not by those of the whole panel`() {
+        val panel = Panel(0, 7, "a", true, Box(0, 0, 1_000, 800))
+        val nodes = listOf(UiText(0, 7, "a", "Slide to pay", Box(100, 100, 500, 200)), UiText(0, 7, "a", "Everything", Box(0, 0, 1_000, 800)), UiText(0, 8, "b", "Other panel", Box(100, 100, 500, 200)))
+        assertEquals(listOf("Slide to pay"), textsAt(nodes, panel, 150, 150))
+        assertEquals(emptyList<String>(), textsAt(nodes, panel, 900, 700))
+    }
     private fun node(text: String, display: Int = 0, box: Box = Box(0, 0, 100, 40)) = UiText(display, 1, "app", text, box)
 
     @Test fun exactMatchWinsOverPartial() {

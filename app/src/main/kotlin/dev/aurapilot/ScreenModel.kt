@@ -53,5 +53,13 @@ fun swipeIn(box: Box, forward: Boolean): Swipe {
     return if (forward) Swipe(box.centerX, low, high) else Swipe(box.centerX, high, low)
 }
 
+/** A place given in percent of a panel's width and height, as seen in its picture; always inside the panel. */
+fun pointIn(box: Box, x: Double, y: Double): Pair<Int, Int> =
+    (box.left + (box.right - box.left) * x / 100).toInt().coerceIn(box.left + 1, box.right - 2) to (box.top + (box.bottom - box.top) * y / 100).toInt().coerceIn(box.top + 1, box.bottom - 2)
+
+/** What a press at ([x], [y]) concerns: the texts of the controls there, but not of whole areas of a panel. */
+fun textsAt(nodes: List<UiText>, panel: Panel, x: Int, y: Int): List<String> =
+    nodes.filter { it.windowId == panel.id && it.text.isNotBlank() && it.box.contains(x, y) && it.box.area * 3 < panel.box.area }.map { it.text }
+
 /** A capture whose sampled pixels are all the same carries no picture. */
 fun isBlank(sampledPixels: IntArray): Boolean = sampledPixels.all { it == sampledPixels[0] }

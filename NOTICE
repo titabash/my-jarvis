@@ -8,6 +8,14 @@ Copyright (c) Meta Platforms, Inc. and affiliates, Apache License 2.0). The code
 app/src/main/kotlin/dev/aurapilot/link follows that SDK's Linux client and protocol documents.
 app/src/test/resources/link_pairing_v5.json and reply_text_v1.json are copied from it unchanged.
 
+Everyday things in view are found with MediaPipe Tasks (Copyright The MediaPipe Authors, Apache License 2.0) and its
+EfficientDet-Lite0 model, app/src/main/assets/efficientdet_lite0.tflite, copied unchanged from
+https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector (Copyright Google, trained on the COCO dataset).
+The shape of a thing is found with Google's MagicTouch model (Apache License 2.0),
+app/src/main/assets/interactive_segmentation.task, copied unchanged from
+https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch
+(SHA-256 38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03).
+
 Optional, not included here: scripts/build-wakeword.sh builds libmuse_wakeword.so from that SDK's Hey Muse detector and
 model (Apache License 2.0), ExecuTorch (BSD 3-Clause), ESP-NN (Apache License 2.0) and esp-micro-speech-features /
 TensorFlow Lite Micro (Apache License 2.0). The script also writes WAKEWORD-ATTRIBUTION.md with the training data credits;

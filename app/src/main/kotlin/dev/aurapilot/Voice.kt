@@ -89,7 +89,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
             talk?.takeIf { it.pictureLeft && (state == State.SENDING || state == State.THINKING || state == State.SPEAKING) }?.also { it.pictureLeft = false; looking = true }
         } ?: return null
         changed()
-        try { return take { talk === asked && !asked.cancelled } } finally { looking = false; changed() }
+        try { return take { talk === asked && !asked.cancelled } } finally { answered = false; looking = false; changed() }
     }
 
     private fun show(new: State, text: String) { state = new; message = text; changed() }
@@ -111,6 +111,8 @@ internal class Voice(private val context: Context, private val changed: () -> Un
                 if (talk.cancelled) return
                 if (recording == null) { if (turn == 0) end = "聞き取れませんでした"; return }
                 talk.pictureLeft = true
+                answered = false
+                asked = android.os.SystemClock.uptimeMillis()
                 show(talk, State.SENDING, "送っています…")
                 answer(talk, chat, recording)
                 talk.pictureLeft = false
@@ -127,14 +129,24 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         }
     }
 
+    private var asked = 0L
+    /** [message] is an answer, given with everything at hand: the picture too, if one was taken. */
+    @Volatile var answered = false
+        private set
+    /** Notes in the log how long after the wearer stopped speaking something happened; never what was said. */
+    fun mark(what: String) { if (asked > 0) Log.i("AuraPilot", "+${android.os.SystemClock.uptimeMillis() - asked} ms: $what") }
+
     /** Sends the recording and returns when every answer to it has been spoken. */
     private fun answer(talk: Talk, chat: Chat, recording: ByteArray) {
         val speaker = Executors.newSingleThreadExecutor()
         try {
             chat.ask(recording, { talk.cancelled }, {
+                mark("words sent, ${recording.size / 1024} KB")
                 show(talk, State.THINKING, "考えています…")
                 speaker.execute { if (!talk.cancelled) chime(SENT) } // in line before the answer, so they never overlap
             }) { id, text ->
+                mark("answer, ${text.length} letters")
+                answered = true
                 show(talk, State.THINKING, text)
                 speaker.execute { speak(talk, chat, id, text) }
             }
@@ -175,6 +187,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         try {
             val mp3 = chat.speech(id) { talk.cancelled }
             if (talk.cancelled) return
+            mark("speech ready")
             show(talk, State.SPEAKING, text)
             play(mp3, talk)
             show(talk, State.THINKING, text)
@@ -197,6 +210,16 @@ internal class Voice(private val context: Context, private val changed: () -> Un
             .setBufferSizeInBytes(size * 2).build()
         try { track.write(samples, 0, size); track.play(); Thread.sleep(180) } finally { track.release() }
     }
+
+    /** Marks something being operated, while nothing is being said or recorded. */
+    fun tick() { if (state == State.THINKING) thread(name = "tick", isDaemon = true) { chime(TICK) } }
+
+    /** Something came into view during a scan. Never while recording, which would hear it. */
+    fun blip() { if (state != State.LISTENING) thread(name = "blip", isDaemon = true) { chime(TICK) } }
+    /** The user spoke within the last [ms], also when the answer to it is already over. */
+    fun askedWithin(ms: Long) = asked > 0 && android.os.SystemClock.uptimeMillis() - asked < ms
+    /** The user has just asked something, so the agent may do things in the room for them. */
+    val isAnswering get() = state == State.SENDING || state == State.THINKING || state == State.SPEAKING
 
     private fun play(mp3: ByteArray, talk: Talk) {
         val done = CompletableFuture<Boolean>()
@@ -244,6 +267,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         }
         private val LISTENING = 880 to 1320
         private val SENT = 1320 to 880
+        private val TICK = 1_760 to 2_640
         private const val MAX_TURNS = 10 // so that a television cannot keep a conversation going
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT

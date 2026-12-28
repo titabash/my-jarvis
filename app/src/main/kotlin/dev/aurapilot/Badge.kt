@@ -20,7 +20,7 @@ class Badge(private val service: AccessibilityService) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private var core: CoreView? = null
     private var sheet: View? = null
-    private var notice: View? = null
+    private var notice: TextView? = null
     private val refresh: () -> Unit = { main.post(::sync) }
 
     fun open() { muse.watchers += refresh; refresh() }
@@ -30,7 +30,8 @@ class Badge(private val service: AccessibilityService) {
         val preview = previewUntil - SystemClock.elapsedRealtime()
         if (PilotService.current !== service) return remove()
         if (preview > 0) main.postDelayed(::sync, preview)
-        if (!muse.isTalking && !muse.waking && preview <= 0) { showNotice(false); core?.present = false; return }
+        val scanning = (service as? PilotService)?.scan?.isOn == true
+        if (!muse.isTalking && !muse.waking && !scanning && preview <= 0) { showNotice(null); core?.present = false; return }
         val view = core ?: CoreView(service).also { view ->
             view.small = true
             view.level = { muse.voice.level }
@@ -47,31 +48,41 @@ class Badge(private val service: AccessibilityService) {
             } catch (e: RuntimeException) { Log.w("AuraPilot", "no core: $e"); return remove() }
         }
         view.present = true
-        showNotice(muse.askingForApp || preview > 0 && previewMood == CoreView.Mood.OFFLINE)
-        view.mood = if (muse.isTalking || muse.waking) muse.mood else previewMood
+        showNotice(when {
+            muse.askingForApp || preview > 0 && previewMood == CoreView.Mood.OFFLINE -> service.getString(R.string.open_muse)
+            SystemClock.elapsedRealtime() < doingUntil && view.mood != CoreView.Mood.LISTENING -> doing
+            else -> null
+        })
+        view.mood = if (muse.isTalking || muse.waking) muse.mood else if (scanning) CoreView.Mood.LOOKING else previewMood
         view.contentDescription = when (view.mood) {
             CoreView.Mood.LISTENING -> "録音中"
             CoreView.Mood.SENDING -> "送信中"
             CoreView.Mood.SPEAKING -> "返事中"
-            CoreView.Mood.LOOKING -> "撮影中"
+            CoreView.Mood.LOOKING -> if (scanning) "スキャン中" else "撮影中"
             CoreView.Mood.CONNECTING -> "接続中"
             else -> "考え中"
         }
     }
 
-    /** Below the core, only while the user has to open the Muse app. */
-    private fun showNotice(wanted: Boolean) {
-        if (wanted == (notice != null)) return
-        if (!wanted) { runCatching { windows.removeView(notice) }; notice = null; return }
-        val text = TextView(service).apply {
-            setText(R.string.open_muse)
+    /** Says what is being done, for a moment. */
+    fun caption(text: String) { main.post { if (muse.effectsWanted) { doing = text; doingUntil = SystemClock.elapsedRealtime() + CAPTION_MS; sync(); main.postDelayed(::sync, CAPTION_MS) } } }
+    private var doing = ""
+    private var doingUntil = 0L
+
+    /** Below the core: that the user has to open the Muse app, or what is being done. */
+    private fun showNotice(text: String?) {
+        if (text == null) { notice?.let { runCatching { windows.removeView(it) } }; notice = null; return }
+        notice?.let { if (it.text.toString() != text) it.text = text; return }
+        val view = TextView(service).apply {
+            this.text = text
             setTextColor(Hud.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f)
             setPadding(28, 20, 28, 20)
+            maxWidth = WIDTH * 2 / 3
             background = GradientDrawable().apply { setColor(0xE6061018.toInt()); cornerRadius = 24f; setStroke(2, Hud.CYAN) }
         }
         val size = WindowManager.LayoutParams.WRAP_CONTENT
-        try { windows.addView(text, layout(size, size).apply { title = "Agent notice"; y = CORE + 8 }); notice = text }
+        try { windows.addView(view, layout(size, size).apply { title = "Agent notice"; y = CORE + 8 }); notice = view }
         catch (e: RuntimeException) { Log.w("AuraPilot", "no notice: $e") }
     }
 
@@ -82,7 +93,7 @@ class Badge(private val service: AccessibilityService) {
         .apply { gravity = Gravity.TOP or Gravity.END }
 
     private fun remove() {
-        showNotice(false)
+        showNotice(null)
         listOfNotNull(core, sheet).forEach { runCatching { windows.removeView(it) } }
         core = null
         sheet = null
@@ -96,5 +107,6 @@ class Badge(private val service: AccessibilityService) {
         private const val WIDTH = 1_240
         private const val HEIGHT = 660
         private const val CORE = 160
+        private const val CAPTION_MS = 2_600L
     }
 }

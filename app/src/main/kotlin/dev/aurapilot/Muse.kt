@@ -53,6 +53,8 @@ class Muse private constructor(private val context: Context) {
     /** The Muse may have one picture of what the wearer sees, when they ask about it. */
     var cameraWanted by choice("camera", default = true)
     var cameraAsked by choice("camera-asked")
+    /** Light on the panel being operated, and a line below the core saying what is done. */
+    var effectsWanted by choice("effects", default = true)
     /** Hears more, and is wrong more often. */
     var sensitivity: Int
         get() = choices.getInt("sensitivity", 1)
@@ -179,6 +181,9 @@ class Muse private constructor(private val context: Context) {
         try { dev.aurapilot.link.Files(session).save("workspace/devices/aura-pilot/$name.jpg", jpeg) }
         catch (e: java.io.IOException) { android.util.Log.w("AuraPilot", "picture not saved: ${e.message}"); null }
     }
+
+    /** A file of the Muse's, for example a picture it made. */
+    fun fetch(path: String, limit: Int): ByteArray = (runner.current() ?: throw java.io.IOException("not connected")).let { (session, _) -> dev.aurapilot.link.Files(session).read(path, limit) }
 
     fun openPairing() {
         if (pairing != null) return

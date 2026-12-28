@@ -29,7 +29,7 @@ class PilotService : AccessibilityService() {
         current = this
         // Android starts this service after a restart or an update, so everything the user left on comes back with it.
         Muse.get(this).resume()
-        registerReceiver(screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
+        registerReceiver(screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
         badge = Badge(this).also { it.open() }
         Muse.get(this).watchers += senses
         senses()
@@ -42,9 +42,17 @@ class PilotService : AccessibilityService() {
         }
     }
     private val screenOn = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: Intent) = Muse.get(context).nudge()
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) Muse.get(context).nudge() else kotlin.concurrent.thread(name = "scan-end") { scan.stop(); look.close(); show.close() }
+        }
     }
     private var badge: Badge? = null
+    val effects by lazy { Effects(this) }
+    val scan by lazy { Scan(this) }
+    val look by lazy { Look(this) }
+    val show by lazy { Show(this) }
+    /** A short line below the core. */
+    fun caption(text: String) { badge?.caption(text) }
     private var pinch: Pinch? = null
     private val senses: () -> Unit = { mainExecutor.execute(::syncPinch) }
     private fun syncPinch() {
@@ -61,6 +69,10 @@ class PilotService : AccessibilityService() {
         accessibilityButtonController.unregisterAccessibilityButtonCallback(shortcut)
         runCatching { unregisterReceiver(screenOn) }
         badge?.close()
+        effects.close()
+        look.close()
+        show.close()
+        kotlin.concurrent.thread(name = "scan-end") { scan.stop() }
         pinch?.close()
         pinch = null
         super.onDestroy()
@@ -108,7 +120,8 @@ class PilotService : AccessibilityService() {
         val target = targets.getOrNull(index ?: 0) ?: return failure("index is out of range")
         val control = clickable(target.info)
         val texts = collect(target.ui.displayId, target.ui.windowId, control ?: target.info).map { it.ui.text }
-        veto(texts + target.ui.text)?.let { return failure(it) }
+        veto(texts + target.ui.text)?.let { spotlight(Effects.Kind.ASK, target, control); return failure(it) }
+        spotlight(Effects.Kind.PRESS, target, control)
         val box = target.ui.box
         return withChange(target.ui.windowId) {
             if (gesture) gesture(target.ui, box.centerX, box.centerY, box.centerY, 60)
@@ -120,6 +133,7 @@ class PilotService : AccessibilityService() {
         val nodes = nodes(null, panel)
         val byUi = nodes.associateBy { it.ui }
         val target = findTexts(nodes.map { it.ui }, query).firstOrNull()?.let { byUi.getValue(it) } ?: return failure("text not found: $query")
+        spotlight(Effects.Kind.HOLD, target, null)
         return withChange(panel) {
             generateSequence(target.info) { it.parent }.firstOrNull { it.isLongClickable }
                 ?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) == true
@@ -140,6 +154,7 @@ class PilotService : AccessibilityService() {
         }?.info
         val info = find() ?: return failure("no such field; press the place to type first, then read the screen for its fields")
         if (info.isPassword) return failure("this is a password; the user types it")
+        panels().firstOrNull { it.id == panel }?.let { effects.show(Effects.Kind.TYPE, it, Rect().also(info::getBoundsInWindow).box()) }
         info.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val value = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)) return failure("the field does not take text")
@@ -224,12 +239,81 @@ class PilotService : AccessibilityService() {
     fun scroll(forward: Boolean, pkg: String?, gesture: Boolean, panel: Int? = null): JSONObject {
         val node = nodes(pkg, panel).filter { it.info.isScrollable }.maxByOrNull { it.ui.box.area }
             ?: return failure("nothing scrollable")
+        panels().firstOrNull { it.id == node.ui.windowId }?.let { effects.show(Effects.Kind.SCROLL, it, Rect().also(node.info::getBoundsInWindow).box(), forward) }
         return withChange(node.ui.windowId) {
             if (gesture) swipeIn(node.ui.box, forward).let { gesture(node.ui, it.x, it.fromY, it.toY, 400) }
             else node.info.performAction(
                 if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
         }.put("panel", node.ui.windowId).put("box", node.ui.box.json())
     }
+
+    /** One end of a drag: the middle of the control showing a text, or a place in percent of the panel. */
+    data class End(val text: String, val x: Double, val y: Double)
+
+    /** Drags from one place in a panel to another. [hold] picks the thing up with a long press first. [veto] sees the texts at both ends. */
+    fun drag(panel: Panel, from: End, to: End, hold: Boolean, veto: (List<String>) -> String?): JSONObject {
+        val all = nodes(null, panel.id).map { it.ui }
+        fun place(end: End): Pair<Int, Int>? {
+            if (end.text.isEmpty()) return pointIn(panel.box, end.x, end.y)
+            val found = findTexts(all, end.text).distinctBy { it.box }
+            return found.singleOrNull()?.box?.let { it.centerX to it.centerY }
+        }
+        val a = place(from) ?: return failure("not exactly one control shows ${from.text}; give the place in percent instead")
+        val b = place(to) ?: return failure("not exactly one control shows ${to.text}; give the place in percent instead")
+        if (a == b) return failure("both ends are the same place")
+        veto(textsAt(all, panel, a.first, a.second) + textsAt(all, panel, b.first, b.second) + listOf(from.text, to.text).filter { it.isNotEmpty() })?.let { return failure(it) }
+        val now = panels().firstOrNull { it.id == panel.id && it.displayId == panel.displayId }
+        (gestureBlocker(now, a.first, a.second) ?: gestureBlocker(now, b.first, b.second))?.let { return failure("$it; app.open brings it to the front") }
+        effects.show(Effects.Kind.PRESS, panel, Box(a.first - 40, a.second - 40, a.first + 40, a.second + 40).let { Box(it.left - panel.box.left, it.top - panel.box.top, it.right - panel.box.left, it.bottom - panel.box.top) })
+        val result = withChange(panel.id) { dispatchDrag(panel.displayId, a, b, hold) }
+        // A map or a drawing moves without any text changing, so that is no failure.
+        if (result.optBoolean("accepted") && !result.optBoolean("ok")) result.put("ok", true).put("note", "no text on the panel changed; look at a picture of it to see whether it moved")
+        return result
+    }
+
+    private fun dispatchDrag(displayId: Int, a: Pair<Int, Int>, b: Pair<Int, Int>, hold: Boolean): Boolean {
+        fun at(p: Pair<Int, Int>) = Path().apply { moveTo(p.first.toFloat(), p.second.toFloat()) }
+        val parts = listOf(at(a) to if (hold) HOLD_MS else 60L, at(a).apply { lineTo(b.first.toFloat(), b.second.toFloat()) } to 600L, at(b) to 200L) // it rests at the end, so nothing is flung
+        var stroke: GestureDescription.StrokeDescription? = null
+        parts.forEachIndexed { i, (path, ms) ->
+            val on = i < parts.size - 1
+            val next = stroke?.continueStroke(path, 0, ms, on) ?: GestureDescription.StrokeDescription(path, 0, ms, on)
+            stroke = next
+            if (!send(GestureDescription.Builder().setDisplayId(displayId).addStroke(next).build())) return false
+        }
+        return true
+    }
+
+    /** Sets a slider to a part of its range, without a gesture, so also on a panel behind others. */
+    fun slide(panel: Panel, text: String, percent: Double, veto: (List<String>) -> String?): JSONObject {
+        val sliders = nodes(null, panel.id).filter { n -> n.info.rangeInfo != null && n.info.actionList.any { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id } }
+        if (sliders.isEmpty()) return failure("no slider here can be set; use screen.drag")
+        val names = JSONArray(sliders.map { it.ui.text })
+        val slider = (if (text.isEmpty()) sliders else findTexts(sliders.map { it.ui }, text).map { t -> sliders.first { it.ui === t } }).singleOrNull()
+            ?: return failure("pass the text of exactly one slider").put("matches", names)
+        veto(listOf(slider.ui.text))?.let { return failure(it) }
+        spotlight(Effects.Kind.PRESS, slider, slider.info)
+        val range = slider.info.rangeInfo
+        val value = range.min + (range.max - range.min) * percent.coerceIn(0.0, 100.0).toFloat() / 100
+        val done = slider.info.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+            android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value) })
+        if (!done) return failure("the slider did not take the value; use screen.drag")
+        SystemClock.sleep(300)
+        slider.info.refresh()
+        return JSONObject().put("ok", true).put("slider", slider.ui.text).put("percent", slider.info.rangeInfo?.let { if (it.max > it.min) Math.round((it.current - it.min) * 100 / (it.max - it.min)) else null })
+    }
+
+    /** On the whole control, or only on its text when the control is most of the panel. */
+    private fun spotlight(kind: Effects.Kind, target: Node, control: AccessibilityNodeInfo?) {
+        val panel = panels().firstOrNull { it.id == target.ui.windowId } ?: return
+        val box = Rect().also((control ?: target.info)::getBoundsInWindow).box().takeIf { it.area * 3 < panel.box.area }
+            ?: Rect().also(target.info::getBoundsInWindow).box()
+        effects.show(kind, panel, box)
+    }
+
+    /** Over a whole panel. */
+    fun spotlight(kind: Effects.Kind, panel: Panel) =
+        effects.show(kind, panel, Box(0, 0, panel.box.right - panel.box.left, panel.box.bottom - panel.box.top))
 
     private fun clickable(info: AccessibilityNodeInfo) =
         generateSequence(info) { it.parent }.firstOrNull { it.isClickable }
@@ -353,6 +437,10 @@ class PilotService : AccessibilityService() {
         }
         val gesture = GestureDescription.Builder().setDisplayId(displayId)
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
+        return send(gesture)
+    }
+
+    private fun send(gesture: GestureDescription): Boolean {
         val done = CompletableFuture<Boolean>()
         val sent = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(description: GestureDescription) { done.complete(true) }
@@ -400,6 +488,7 @@ class PilotService : AccessibilityService() {
         private val SHADE_TITLES = setOf("クイック設定", "通知", "Quick settings", "Notifications")
         private const val MAX_NODES = 3_000
         private const val MAX_WINDOW_SHOTS = 4
+        private const val HOLD_MS = 700L
         private const val OPEN_MS = 8_000L
         private const val SETTLE_MS = 2_000L
         private const val SHOT_INTERVAL_MS = 1_100L
