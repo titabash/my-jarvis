@@ -23,14 +23,14 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Talking with the Muse. The microphone is on from the user's press or wake word until they stop speaking, and again for
- * a few seconds after each answer so that they can go on. It is also on while the Muse works, so that they can stop it
- * or say something new; only then are words sent. Recordings are kept in memory only.
+ * Talking with the Muse. The microphone is on from the user's press until they stop speaking, and again for
+ * a few seconds after each answer so that they can go on. While the Muse works it waits for the agent's name, so that they
+ * can stop it or say something new; nothing else said then is sent. Recordings are kept in memory only.
  */
-internal class Voice(private val context: Context, private val changed: () -> Unit, private val mayListen: () -> Boolean) {
+internal class Voice(private val context: Context, private val changed: () -> Unit, private val names: () -> List<String>, private val mayListen: () -> Boolean) {
     enum class State { IDLE, LISTENING, SENDING, THINKING, SPEAKING }
 
-    private inner class Talk(val woken: AudioRecord?) {
+    private inner class Talk {
         @Volatile var cancelled = false
         /** What the user just said may be answered with one picture, if it needs one. */
         @Volatile var pictureLeft = false
@@ -59,21 +59,14 @@ internal class Voice(private val context: Context, private val changed: () -> Un
     @Synchronized fun press(chat: () -> Chat?, cue: Boolean = false) {
         val current = talk
         when {
-            current == null -> begin(null, chat() ?: return show(State.IDLE, "接続してから話してください"), cue)
+            current == null -> begin(chat() ?: return show(State.IDLE, context.getString(R.string.connect_first)), cue)
             state == State.LISTENING -> current.sendNow = true
             else -> { stoppedAt = android.os.SystemClock.uptimeMillis(); cancel() }
         }
     }
 
-    /** The wake word was heard on [recorder], which is ours from now on when this returns true. */
-    @Synchronized fun wake(recorder: AudioRecord, chat: Chat?): Boolean {
-        if (talk != null || chat == null) return false
-        begin(recorder, chat)
-        return true
-    }
-
-    private fun begin(recorder: AudioRecord?, chat: Chat, cue: Boolean = recorder != null) {
-        val new = Talk(recorder)
+    private fun begin(chat: Chat, cue: Boolean) {
+        val new = Talk()
         talk = new
         show(State.LISTENING, "")
         thread(name = "voice", isDaemon = true) { if (cue) chime(); run(new, chat) }
@@ -87,8 +80,8 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         if (state != State.IDLE) show(State.IDLE, message)
     }
 
-    /** For when the screen goes away. With the wake word or as the assistant the user is not looking at it anyway. */
-    fun cancelListening() { if (state == State.LISTENING && !WakeService.isOn && !Assistant.isOn) cancel() }
+    /** For when the screen goes away. As the assistant, the user is not looking at it anyway. */
+    fun cancelListening() { if (state == State.LISTENING && !Assistant.isOn) cancel() }
 
     /** The camera is being used for the user's question. */
     @Volatile var looking = false
@@ -123,12 +116,12 @@ internal class Voice(private val context: Context, private val changed: () -> Un
             for (turn in 0 until MAX_TURNS) {
                 val recording = record(talk, first = turn == 0)
                 if (talk.cancelled) return
-                if (recording == null) { if (turn == 0) end = "聞き取れませんでした"; return }
+                if (recording == null) { if (turn == 0) end = context.getString(R.string.not_heard); return }
                 talk.pictureLeft = true
                 answered = false
                 asked = android.os.SystemClock.uptimeMillis()
                 stoppedAt = 0
-                show(talk, State.SENDING, "送っています…")
+                show(talk, State.SENDING, context.getString(R.string.sending_words))
                 answer(talk, chat, recording)
                 talk.pictureLeft = false
                 if (talk.cancelled || !mayListen()) return
@@ -137,14 +130,15 @@ internal class Voice(private val context: Context, private val changed: () -> Un
             }
         } catch (e: Exception) {
             Log.w("AuraPilot", "voice failed: ${e.message}")
-            end = "うまくいきませんでした (${e.message})"
+            end = context.getString(R.string.went_wrong, e.message)
         } finally {
             audio.abandonAudioFocusRequest(focus)
             synchronized(this) { if (this.talk === talk) { this.talk = null; show(State.IDLE, end ?: message) } }
         }
     }
 
-    private var asked = 0L
+    @Volatile var asked = 0L
+        private set
     /** [message] is an answer, given with everything at hand: the picture too, if one was taken. */
     @Volatile var answered = false
         private set
@@ -160,13 +154,13 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         try {
             chat.ask(recording, { talk.cancelled }, {
                 mark("words sent, ${recording.size / 1024} KB")
-                show(talk, State.THINKING, "考えています…")
+                show(talk, State.THINKING, context.getString(R.string.thinking_words))
                 speaker.execute { if (!talk.cancelled) chime(SENT) } // in line before the answer, so they never overlap
             }, more = talk.more::poll, onMore = { sent ->
                 mark(if (sent) "more words sent" else "more words not sent")
                 if (sent) { talk.pictureLeft = true; answered = false }
                 wordsAt = android.os.SystemClock.uptimeMillis()
-                synchronized(this) { if (this.talk === talk) { interrupting = false; show(State.THINKING, if (sent) "考えています…" else "聞き取った言葉を送れませんでした") } }
+                synchronized(this) { if (this.talk === talk) { interrupting = false; show(State.THINKING, if (sent) context.getString(R.string.thinking_words) else context.getString(R.string.not_sent)) } }
                 if (sent) thread(name = "sent", isDaemon = true) { chime(SENT) }
             }, speaking = { interrupting || unread.get() > 0 }) { id, text ->
                 mark("answer, ${text.length} letters")
@@ -185,10 +179,12 @@ internal class Voice(private val context: Context, private val changed: () -> Un
     }
 
     /**
-     * Listens while the Muse works and speaks, so that the user can stop it or say something new. Nothing but speech is
-     * kept. The glasses' own sound hardly reaches their microphones: 62 at most, where [EndOfSpeech] takes 250 for a voice.
+     * Waits for the agent's name while the Muse works and speaks, so that the user can stop it or say something new. What is
+     * said without the name is dropped on the glasses. Their own sound hardly reaches their microphones: 62 at most, where
+     * [EndOfSpeech] takes 250 for a voice.
      */
     private fun overhear(talk: Talk, live: () -> Boolean) {
+        if (!Dictation.available(context)) return // holding Home still stops it
         fun may() = (state == State.THINKING || state == State.SPEAKING) && !looking && mayListen()
         try {
             while (live() && talk.interruptions < MAX_INTERRUPTIONS) {
@@ -197,9 +193,8 @@ internal class Voice(private val context: Context, private val changed: () -> Un
                 val recorder = recorder()
                 var words: ByteArray? = null
                 try {
-                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) runCatching { android.media.audiofx.AcousticEchoCanceler.create(recorder.audioSessionId)?.enabled = true }
                     recorder.startRecording()
-                    words = overhearOnce(talk, recorder) { live() && (interrupting || may()) }
+                    words = call(talk, recorder) { live() && (interrupting || may()) }
                 } finally {
                     recorder.release()
                     level = 0f
@@ -210,45 +205,91 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         } catch (e: Exception) { Log.w("AuraPilot", "not listening while working: ${e.message}") }
     }
 
-    private fun overhearOnce(talk: Talk, recorder: AudioRecord, go: () -> Boolean): ByteArray? {
+    /** What was said with the agent's name, or after it, as WAV. */
+    private fun call(talk: Talk, recorder: AudioRecord, go: () -> Boolean): ByteArray? {
+        val names = names()
         val piece = ShortArray(SAMPLE_RATE / 20)
         val kept = java.util.ArrayDeque<ShortArray>()
-        var speech = EndOfSpeech(EndOfSpeech.FOLLOW_UP_MS, EndOfSpeech.OVERHEARD_MS)
-        while (go()) {
-            val got = recorder.read(piece, 0, piece.size)
-            if (got <= 0) throw IOException("マイクを使えません")
-            kept += piece.copyOf(got)
-            val verdict = speech.add(piece, got)
-            if (!speech.heard) while (kept.size > LEAD_PIECES) kept.removeFirst()
-            else if (!interrupting) synchronized(this) {
-                if (this.talk !== talk || talk.cancelled) return null
-                talk.interruptions++; interrupting = true; mark("the wearer breaks in, loudness ${speech.loudness.toInt()}"); changed()
+        fun waiting() = EndOfSpeech(EndOfSpeech.FOLLOW_UP_MS, EndOfSpeech.OVERHEARD_MS)
+        var speech = waiting()
+        var dictation: Dictation? = null
+        var named = false // said alone, so what comes next is meant for the agent
+        try {
+            while (go()) {
+                val got = recorder.read(piece, 0, piece.size)
+                if (got <= 0) throw IOException(context.getString(R.string.no_microphone))
+                val copy = piece.copyOf(got)
+                kept += copy
+                val verdict = speech.add(piece, got)
+                if (!speech.heard) while (kept.size > LEAD_PIECES) kept.removeFirst()
+                else dictation?.feed(copy) ?: Dictation(context, names).also { new -> dictation = new; kept.forEach(new::feed) }
+                if (!interrupting && dictation?.let { NameCall.after(it.heard, names) } != null && !breakIn(talk)) return null
+                if (interrupting) level = (speech.loudness / 4_000).toFloat().coerceIn(0f, 1f)
+                if (verdict == EndOfSpeech.Verdict.NOTHING_SAID) { if (named) return null; speech = waiting() }
+                if (verdict != EndOfSpeech.Verdict.FINISHED) continue
+                val heard = dictation?.use { it.finish() }.orEmpty()
+                dictation = null
+                val rest = NameCall.after(heard, names) ?: if (named) heard.firstOrNull()?.let(NameCall::plain).orEmpty() else null
+                if (rest != null && !interrupting && !breakIn(talk)) return null
+                if (rest != null && (rest.isNotEmpty() || named)) {
+                    val stop = NameCall.isStop(rest)
+                    mark(if (stop) "stopped by voice" else "called with new words")
+                    stoppedAt = if (stop) android.os.SystemClock.uptimeMillis() else 0
+                    val bytes = ByteBuffer.allocate(kept.sumOf { it.size } * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    kept.forEach { bytes.asShortBuffer().put(it); bytes.position(bytes.position() + it.size * 2) }
+                    return wav(bytes.array())
+                }
+                if (interrupting) named = true
+                kept.clear()
+                speech = if (named) EndOfSpeech(minVoiceMs = EndOfSpeech.OVERHEARD_MS) else waiting()
             }
-            if (interrupting) level = (speech.loudness / 4_000).toFloat().coerceIn(0f, 1f)
-            if (verdict == EndOfSpeech.Verdict.NOTHING_SAID) speech = EndOfSpeech(EndOfSpeech.FOLLOW_UP_MS, EndOfSpeech.OVERHEARD_MS)
-            if (verdict == EndOfSpeech.Verdict.FINISHED) {
-                val bytes = ByteBuffer.allocate(kept.sumOf { it.size } * 2).order(ByteOrder.LITTLE_ENDIAN)
-                kept.forEach { bytes.asShortBuffer().put(it); bytes.position(bytes.position() + it.size * 2) }
-                return wav(bytes.array())
-            }
-        }
+        } finally { dictation?.close() }
         return null
+    }
+
+    /** The agent was called: nothing more is operated or read out until the user has finished. */
+    private fun breakIn(talk: Talk): Boolean = synchronized(this) {
+        if (this.talk !== talk || talk.cancelled) return false
+        talk.interruptions++; interrupting = true; mark("called by name"); changed()
+        thread(name = "called", isDaemon = true) { chime() }
+        true
+    }
+
+    /** How the name sounds to the glasses' recognizer, said by this user now; null when nothing was understood. */
+    fun learnName(): String? {
+        val recorder = recorder()
+        try {
+            recorder.startRecording()
+            val speech = EndOfSpeech(minVoiceMs = EndOfSpeech.OVERHEARD_MS)
+            val piece = ShortArray(SAMPLE_RATE / 20)
+            Dictation(context, names()).use { dictation ->
+                while (true) {
+                    val got = recorder.read(piece, 0, piece.size)
+                    if (got <= 0) throw IOException(context.getString(R.string.no_microphone))
+                    dictation.feed(piece.copyOf(got))
+                    when (speech.add(piece, got)) {
+                        EndOfSpeech.Verdict.NOTHING_SAID -> return null
+                        EndOfSpeech.Verdict.FINISHED -> return dictation.finish().firstOrNull()?.trim()?.takeIf { NameCall.plain(it).length in 2..20 }
+                        else -> Unit
+                    }
+                }
+            }
+        } finally { recorder.release() }
     }
 
     /** The user's words as WAV, or null when nothing was said. */
     private fun record(talk: Talk, first: Boolean): ByteArray? {
-        val woken = talk.woken.takeIf { first }
-        val recorder = woken ?: recorder()
+        val recorder = recorder()
         talk.sendNow = false
         try {
-            if (woken == null) recorder.startRecording()
+            recorder.startRecording()
             val pcm = ByteArrayOutputStream()
             val piece = ShortArray(SAMPLE_RATE / 20)
             val bytes = ByteBuffer.allocate(piece.size * 2).order(ByteOrder.LITTLE_ENDIAN)
             val speech = if (first) EndOfSpeech() else EndOfSpeech(EndOfSpeech.FOLLOW_UP_MS)
             while (!talk.cancelled) {
                 val got = recorder.read(piece, 0, piece.size)
-                if (got <= 0) throw IOException("マイクを使えません")
+                if (got <= 0) throw IOException(context.getString(R.string.no_microphone))
                 bytes.asShortBuffer().put(piece, 0, got)
                 pcm.write(bytes.array(), 0, got * 2)
                 val verdict = speech.add(piece, got)
@@ -274,7 +315,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         } catch (e: Exception) {
             if (unwanted()) return
             Log.w("AuraPilot", "speech failed: ${e.message}")
-            show(talk, State.THINKING, "$text\n(声にできませんでした: ${e.message})")
+            show(talk, State.THINKING, context.getString(R.string.not_spoken, text, e.message))
         }
     }
 
@@ -315,7 +356,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
                 player.start()
                 while (!unwanted() && !done.isDone) { if (!interrupting) level = loudness(meter); Thread.sleep(50) }
             } finally { meter?.release(); level = 0f }
-            if (done.isDone && !done.get()) throw IOException("再生できません")
+            if (done.isDone && !done.get()) throw IOException(context.getString(R.string.no_playback))
         } finally { player.release() }
     }
 
@@ -336,19 +377,20 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         }
     }
 
+    /** A microphone that is not recording yet. */
+    @SuppressLint("MissingPermission") // the screen asks for it first
+    private fun recorder(): AudioRecord {
+        val size = maxOf(AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING), SAMPLE_RATE * 2)
+        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, CHANNEL, ENCODING, size)
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) { recorder.release(); throw IOException(context.getString(R.string.no_microphone)) }
+        return recorder
+    }
+
     companion object {
-        /** A microphone that is not recording yet. */
-        @SuppressLint("MissingPermission") // the screen asks for it first
-        fun recorder(): AudioRecord {
-            val size = maxOf(AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING), SAMPLE_RATE * 2)
-            val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, CHANNEL, ENCODING, size)
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) { recorder.release(); throw IOException("マイクを使えません") }
-            return recorder
-        }
         private val LISTENING = 880 to 1320
         private val SENT = 1320 to 880
         private val TICK = 1_760 to 2_640
-        private const val MAX_INTERRUPTIONS = 5 // for each request, so that a conversation nearby cannot keep breaking in
+        private const val MAX_INTERRUPTIONS = 20 // for each request
         private const val LEAD_PIECES = 20 // one second before the words
         private const val MAX_TURNS = 10 // so that a television cannot keep a conversation going
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO

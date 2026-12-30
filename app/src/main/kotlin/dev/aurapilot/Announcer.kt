@@ -14,7 +14,7 @@ class Announcer(private val context: Context) {
         lateinit var mine: TextToSpeech
         mine = TextToSpeech(context) { status ->
             if (engine !== mine) return@TextToSpeech // stopped meanwhile
-            val ready = status == TextToSpeech.SUCCESS && mine.setLanguage(Locale.JAPANESE) >= TextToSpeech.LANG_AVAILABLE
+            val ready = status == TextToSpeech.SUCCESS && mine.setLanguage(Locale.forLanguageTag(context.getString(R.string.language))) >= TextToSpeech.LANG_AVAILABLE
             if (!ready || mine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "notice") != TextToSpeech.SUCCESS) Log.w("AuraPilot", "no voice for the notice: $status")
         }
         engine = mine

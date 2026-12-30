@@ -25,12 +25,56 @@ class CommandReceiver : BroadcastReceiver() {
         }
     }
 
-    private val sample = "モンステラです。熱帯アメリカ原産の観葉植物で、切れ込みの入った大きな葉が特徴です。水やりは土の表面が乾いてからで十分です。直射日光は避けてください。"
+    private val sample get() = PilotService.current?.getString(R.string.room_sample).orEmpty()
+
+    /** The languages the glasses' recognizer has, can fetch, or only offers online. */
+    private fun support(context: Context): JSONObject {
+        val done = java.util.concurrent.CompletableFuture<JSONObject>()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            val recognizer = Dictation.create(context)
+            recognizer.checkRecognitionSupport(Dictation.intent(emptyList()), context.mainExecutor, object : android.speech.RecognitionSupportCallback {
+                override fun onSupportResult(support: android.speech.RecognitionSupport) {
+                    done.complete(JSONObject().put("ok", true).put("installed", org.json.JSONArray(support.installedOnDeviceLanguages))
+                        .put("pending", org.json.JSONArray(support.pendingOnDeviceLanguages)).put("supported", org.json.JSONArray(support.supportedOnDeviceLanguages))
+                        .put("online", org.json.JSONArray(support.onlineLanguages)))
+                    recognizer.destroy()
+                }
+                override fun onError(error: Int) { done.complete(PilotService.failure("support error $error")); recognizer.destroy() }
+            })
+        }
+        return runCatching { done.get(8, java.util.concurrent.TimeUnit.SECONDS) }.getOrElse { PilotService.failure("no answer") }
+    }
+
+    /** What the glasses' recognizer makes of files/dictate.pcm (16 kHz mono), and whether it is a call by name. */
+    private fun dictate(context: Context): JSONObject {
+        if (!Dictation.available(context)) return PilotService.failure("no recognition on these glasses")
+        val muse = Muse.get(context)
+        val names = NameCall.spellings(muse.agentName, muse.learnedNames)
+        val sound = java.nio.ByteBuffer.wrap(File(context.filesDir, "dictate.pcm").readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        Dictation(context, names).use { dictation ->
+            val began = android.os.SystemClock.uptimeMillis()
+            var calledAt = -1L
+            while (sound.hasRemaining()) {
+                dictation.feed(ShortArray(minOf(SAMPLE_RATE / 20, sound.remaining())).also(sound::get))
+                Thread.sleep(50) // as if spoken
+                if (calledAt < 0 && NameCall.after(dictation.heard, names) != null) calledAt = android.os.SystemClock.uptimeMillis() - began
+            }
+            val heard = dictation.finish()
+            val rest = NameCall.after(heard, names)
+            return JSONObject().put("ok", true).put("heard", org.json.JSONArray(heard)).put("called", rest != null).put("stop", rest?.let(NameCall::isStop) == true)
+                .put("called_after_ms", calledAt).put("done_after_ms", android.os.SystemClock.uptimeMillis() - began)
+        }
+    }
 
     private fun run(intent: Intent) = PilotService.current?.let { service ->
         val pkg = intent.getStringExtra("pkg")
         val gesture = intent.getStringExtra("via") == "gesture"
         when (val command = intent.getStringExtra("cmd")) {
+            "dictate" -> dictate(service)
+            // How the glasses judge a text's language.
+            "language" -> intent.getStringExtra("text").orEmpty().let { text -> val guess = service.language(text)
+                JSONObject().put("ok", true).put("guess", guess?.first).put("sure", guess?.second?.toDouble() ?: 0.0).put("foreign", Policy.foreign(text, guess)) }
+            "dictate-support" -> support(service)
             "read" -> service.read()
             "tap" -> service.tap(intent.getStringExtra("text").orEmpty(), pkg, gesture)
             "scroll" -> service.scroll(if (intent.getStringExtra("to") == "up") Way.UP else Way.DOWN, pkg, gesture)
@@ -88,7 +132,7 @@ class CommandReceiver : BroadcastReceiver() {
             // A picture drawn here, shown as one from the agent would be; or, with a path, a file of the agent's.
             "show" -> kotlin.concurrent.thread(name = "show") {
                 val picture = intent.getStringExtra("text")?.let { Show.decode(Muse.get(service).fetch(it, 8 * 1024 * 1024)) } ?: sampleImage()
-                android.util.Log.i("AuraPilot", "show: ${service.show.open(picture, "見本の画像", 14_000) ?: "in view"}")
+                android.util.Log.i("AuraPilot", "show: ${service.show.open(picture, "Sample picture", 14_000) ?: "in view"}")
             }.let { JSONObject().put("ok", true) }
             // How long a file of the agent's takes to arrive; nothing of it is shown.
             "fetch-test" -> JSONObject().put("ok", true).also { result ->
@@ -103,7 +147,7 @@ class CommandReceiver : BroadcastReceiver() {
                 val canvas = android.graphics.Canvas(sheet).apply { drawColor(0xFF2A2F33.toInt()) }
                 listOf(200L, 600L, 950L, 3_000L).forEachIndexed { i, age ->
                     canvas.save(); canvas.translate(i % 2 * w.toFloat(), i / 2 * h.toFloat())
-                    ShowArt().draw(canvas, w.toFloat(), h.toFloat(), sampleImage(), "見本の画像", age, 1f); canvas.restore()
+                    ShowArt().draw(canvas, w.toFloat(), h.toFloat(), sampleImage(), "Sample picture", age, 1f); canvas.restore()
                 }
                 File(service.filesDir, "show.png").outputStream().use { out -> sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) }
             }
@@ -117,7 +161,7 @@ class CommandReceiver : BroadcastReceiver() {
                     fun at(l: Float, t: Float, r: Float, b: Float) = android.graphics.RectF(l, t, r, b)
                     val box = listOf(at(850f, 400f, 1_050f, 600f), at(850f, 400f, 1_050f, 600f), at(560f, 380f, 760f, 680f), at(600f, 230f, 1_350f, 780f))[i]
                     val art = LookArt()
-                    if (i == 2) listOf("本" to at(820f, 640f, 1_010f, 740f), "カップ" to at(1_330f, 380f, 1_470f, 530f)).forEach { (name, r) -> art.other(canvas, r, name, 5_000, 1f) }
+                    if (i == 2) listOf("Book" to at(820f, 640f, 1_010f, 740f), "Cup" to at(1_330f, 380f, 1_470f, 530f)).forEach { (name, r) -> art.other(canvas, r, name, 5_000, 1f) }
                     art.draw(canvas, Look.ROOM_WIDE.toFloat(), Look.ROOM_HIGH.toFloat(), box, stage, if (i == 0) since else 5_000, since, sample, 1f)
                     canvas.restore()
                 }
@@ -139,12 +183,12 @@ class CommandReceiver : BroadcastReceiver() {
                     canvas.save(); canvas.translate(i % 2 * Scan.WIDTH.toFloat(), i / 2 * Scan.HEIGHT.toFloat()); canvas.clipRect(0, 0, Scan.WIDTH - 4, Scan.HEIGHT - 4)
                     val marks = listOfNotNull(mark("laptop", 0.94f, 900, 470f, 230f, 800f, 470f), mark("cup", 0.88f, 1_050, 880f, 390f, 960f, 490f),
                         mark("potted plant", 0.76f, 1_250, 130f, 130f, 290f, 400f), mark("person", 0.97f, 1_400, 330f, 120f, 440f, 400f))
-                    ScanArt().draw(canvas, Scan.WIDTH.toFloat(), Scan.HEIGHT.toFloat(), ScanMoment(age, Scan.WHOLE_MS - age, Scan.WHOLE_MS, marks.size, marks.isNotEmpty(), i * 9f - 6, "21:47", 82))
+                    ScanArt(Things.names(service)).draw(canvas, Scan.WIDTH.toFloat(), Scan.HEIGHT.toFloat(), ScanMoment(age, Scan.WHOLE_MS - age, Scan.WHOLE_MS, marks.size, marks.isNotEmpty(), i * 9f - 6, "21:47", 82))
                     for (m in marks) {
                         val x = Scan.PLATE_WIDE / 2 - m.box.centerX(); val y = Scan.PLATE_HIGH / 2 - m.box.centerY()
                         fun here(r: android.graphics.RectF) = android.graphics.RectF(r).apply { offset(x, y) }
                         canvas.save(); canvas.translate(-x, -y)
-                        ScanArt().one(canvas, Scan.PLATE_WIDE.toFloat(), Scan.PLATE_HIGH.toFloat(), Mark(m.id, m.label, m.score, here(m.box), m.age, m.gone), m.label == "laptop", 1f, marks.filter { it !== m }.map { here(it.box) })
+                        ScanArt(Things.names(service)).one(canvas, Scan.PLATE_WIDE.toFloat(), Scan.PLATE_HIGH.toFloat(), Mark(m.id, m.label, m.score, here(m.box), m.age, m.gone), m.label == "laptop", 1f, marks.filter { it !== m }.map { here(it.box) })
                         canvas.restore()
                     }
                     canvas.restore()
@@ -155,11 +199,6 @@ class CommandReceiver : BroadcastReceiver() {
             "hush" -> JSONObject().put("ok", true).also { Muse.get(service).voice.cancel() }
             // Whether this device may wake the Muse's machine.
             "wake-muse" -> JSONObject().put("ok", true).put("http", Muse.get(service).tryWake())
-            // The wake word detector on a 16 kHz WAV in files/, without the microphone.
-            "wake" -> WakeWord(1).use { detector ->
-                val pcm = File(service.filesDir, "wake.wav").readBytes().drop(44).chunked(2) { (it[0].toInt() and 0xff or (it[1].toInt() shl 8)).toShort() }
-                JSONObject().put("ok", true).put("wakes", pcm.chunked(320).count { detector.heard(it.toShortArray(), it.size) })
-            }
             else -> PilotService.failure("unknown command: $command")
         }
     } ?: PilotService.failure("accessibility service is off")

@@ -83,4 +83,15 @@ class ScreenModelTest {
         assertEquals(2, findApps(apps, "tube").size)
         assertTrue(findApps(apps, " ").isEmpty())
     }
+
+    @Test fun theOperatedPanelComesIntoViewFromBehindAnother() {
+        fun panel(id: Int, pkg: String, front: Boolean = false) = Panel(0, id, pkg, front, Box(0, 0, 100, 100))
+        val apps = setOf("web", "video")
+        val web = panel(1, "web"); val video = panel(2, "video", front = true)
+        assertEquals(listOf("web"), intoView(listOf(web, video), web, apps))
+        assertEquals(listOf("web", "video"), intoView(listOf(web, video), video, apps))
+        assertEquals(emptyList<String>(), intoView(listOf(video, panel(3, "system")), video, apps))
+        assertEquals(null, intoView(listOf(web, panel(4, "web"), video), web, apps))
+        assertEquals(null, intoView(listOf(panel(3, "system"), web), panel(3, "system"), apps))
+    }
 }

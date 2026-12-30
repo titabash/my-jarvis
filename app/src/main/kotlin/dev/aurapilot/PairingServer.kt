@@ -55,17 +55,17 @@ class PairingServer(
 
     fun open() {
         val advertiser = adapter?.takeIf { it.isEnabled }?.bluetoothLeAdvertiser
-            ?: return close(false, "Bluetooth がオフか、この端末では使えません")
+            ?: return close(false, context.getString(R.string.bluetooth_off))
         prefs(context).run { if (!contains(OLD_NAME)) edit().putString(OLD_NAME, adapter.name).commit() }
         adapter.name = name
         server = context.getSystemService(BluetoothManager::class.java).openGattServer(context, gatt)
-            ?: return close(false, "Bluetooth を開けません")
+            ?: return close(false, context.getString(R.string.bluetooth_closed))
         val rx = BluetoothGattCharacteristic(RX, BluetoothGattCharacteristic.PROPERTY_WRITE or
             BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE, BluetoothGattCharacteristic.PERMISSION_WRITE)
         server!!.addService(BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
             addCharacteristic(rx); addCharacteristic(tx)
         })
-        main.postDelayed({ close(false, "時間切れです。もう一度開いてください") }, WINDOW_MS)
+        main.postDelayed({ close(false, context.getString(R.string.pairing_timeout)) }, WINDOW_MS)
         advertiseWhenRenamed(advertiser, SystemClock.uptimeMillis() + 3_000)
     }
 
@@ -84,7 +84,7 @@ class PairingServer(
     }
 
     private val advertising = object : AdvertiseCallback() {
-        override fun onStartFailure(errorCode: Int) = close(false, "Bluetooth の広告を開始できません ($errorCode)")
+        override fun onStartFailure(errorCode: Int) = close(false, context.getString(R.string.bluetooth_advertising, errorCode))
     }
 
     fun close(paired: Boolean = false, error: String? = null) {

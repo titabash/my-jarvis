@@ -39,15 +39,17 @@ class Muse private constructor(private val context: Context) {
     /** What the user calls the agent. */
     var agentName: String
         get() = choices.getString("agent", null)?.let(AgentName::clean) ?: AgentName.DEFAULT
-        set(value) { choices.edit().putString("agent", value).apply(); changed() }
+        set(value) { if (value != agentName) learnedNames = emptySet(); choices.edit().putString("agent", value).apply(); changed() }
+    /** How the glasses' recognizer writes the name when this user says it. */
+    var learnedNames: Set<String>
+        get() = choices.getStringSet("agent-heard", null).orEmpty().toSet()
+        set(value) = choices.edit().putStringSet("agent-heard", value).apply()
     /** The user has read what a connection sends. */
     var consented by choice("consented")
     /** The user switched the connection off, so it stays off until they switch it on. */
     private var stoppedByUser by choice("stopped")
     /** Whether opening the app should connect. */
     val wantsConnection get() = state == LinkState.OFF && !stoppedByUser && !isPairing && PilotService.current != null && store.credentials() != null
-    /** "Hey Muse" was on; it comes back when the user connects again. */
-    var wakeWanted by choice("wake")
     /** Thumb and middle finger start talking. */
     var pinchWanted by choice("pinch", default = true)
     /** The Muse may have one picture of what the wearer sees, when they ask about it. */
@@ -55,10 +57,6 @@ class Muse private constructor(private val context: Context) {
     var cameraAsked by choice("camera-asked")
     /** Light on the panel being operated, and a line below the core saying what is done. */
     var effectsWanted by choice("effects", default = true)
-    /** Hears more, and is wrong more often. */
-    var sensitivity: Int
-        get() = choices.getInt("sensitivity", 1)
-        set(value) = choices.edit().putInt("sensitivity", value).apply()
 
     @Volatile var state = LinkState.OFF
         private set
@@ -87,23 +85,19 @@ class Muse private constructor(private val context: Context) {
     /** Brings back what the user left on, without a screen. */
     fun resume() {
         if (consented && wantsConnection) start()
-        if (WakeWord.available && wakeWanted && isLinkWanted && !WakeService.isOn && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            try { WakeService.start(context) } catch (e: RuntimeException) { android.util.Log.w("AuraPilot", "wake word needs the screen: ${e.message}") }
-        }
         changed()
     }
     private val isLinkWanted get() = consented && !stoppedByUser && store.credentials() != null
     fun nudge() = runner.nudge()
     fun tryWake() = runner.tryWake()
     fun stopForUser() { stoppedByUser = true; stop() }
-    fun stop() { WakeService.stop(context); voice.cancel(); if (waking) stopWaking(); runner.stop() }
+    fun stop() { voice.cancel(); if (waking) stopWaking(); runner.stop() }
 
-    internal val voice = Voice(context, ::changed) { WakeService.isOn || Assistant.isOn || listeners.isNotEmpty() }
+    internal val voice = Voice(context, ::changed, { NameCall.spellings(agentName, learnedNames) }) { Assistant.isOn || listeners.isNotEmpty() }
     /** The user's button: talk to the Muse over the connection that is on. */
     fun talk() = voice.press(::chat)
     /** The same by hand, away from any screen: a chime says that it listens. */
     fun pinched() = voice.press(::chat, cue = true)
-    /** The microphone is taking the user's words, as opposed to waiting for the wake word. */
     /** From the first word until the last answer has been spoken. */
     val isTalking get() = voice.state != Voice.State.IDLE
     /** Called from a button outside our screens, where nobody looks at us: a low tone says that the Muse cannot be reached. */
@@ -172,8 +166,6 @@ class Muse private constructor(private val context: Context) {
         tone.startTone(android.media.ToneGenerator.TONE_PROP_NACK, 300)
         main.postDelayed(tone::release, 600)
     }
-    /** The wake word was heard; true when [recorder] was taken over. */
-    fun talk(recorder: android.media.AudioRecord) = voice.wake(recorder, chat())
     private fun chat() = if (state == LinkState.ONLINE) runner.current()?.let { (session, node) -> Chat(session, node) } else null
 
     /** Saves a picture for the Muse to open, replacing the one before, and returns where; null when that did not work. */
@@ -189,16 +181,16 @@ class Muse private constructor(private val context: Context) {
         if (pairing != null) return
         stop()
         val identity = store.identity()
-        pairingMessage = "スマホの Muse アプリで ${identity.bleName} を選んでください (5分間)"
+        pairingMessage = context.getString(R.string.pairing_choose, identity.bleName)
         pairing = PairingServer(context, identity, store.sdkToken(), ::online, ::verify) { paired, error ->
             pairing = null
-            pairingMessage = if (paired) "ペアリングできました" else error
+            pairingMessage = if (paired) context.getString(R.string.paired) else error
             changed()
         }.also { it.open() }
         changed()
     }
 
-    fun closePairing() { pairing?.close(false, "ペアリングを中止しました") }
+    fun closePairing() { pairing?.close(false, context.getString(R.string.pairing_stopped)) }
 
     /** Forgets the tokens here. The device's entry in the Muse app is the user's to remove. */
     fun forget() { stop(); store.save(null); changed() }
@@ -225,13 +217,13 @@ class Muse private constructor(private val context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (new == LinkState.OFF || new == LinkState.NOT_PAIRED) manager.cancel(NOTIFICATION)
         else if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "接続", NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.connection), NotificationManager.IMPORTANCE_LOW))
             val stop = PendingIntent.getBroadcast(context, 0, Intent(context, StopReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             manager.notify(NOTIFICATION, Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_agent).setContentTitle(label(new))
-                .setContentText("画面を読み、操作できます").setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
-                .addAction(Notification.Action.Builder(null, "停止", stop).build()).build())
+                .setSmallIcon(R.drawable.ic_agent).setContentTitle(context.getString(label(new)))
+                .setContentText(context.getString(R.string.connection_about)).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
+                .addAction(Notification.Action.Builder(null, context.getString(R.string.stop), stop).build()).build())
         }
         changed()
     }
@@ -244,12 +236,12 @@ class Muse private constructor(private val context: Context) {
             instance ?: Muse(context.applicationContext).also { instance = it }
         }
         fun label(state: LinkState) = when (state) {
-            LinkState.OFF -> "停止中"
-            LinkState.CONNECTING -> "接続しています…"
-            LinkState.ONLINE -> "接続中"
-            LinkState.WAITING -> "再接続を待っています"
-            LinkState.ASLEEP -> "接続先が眠っています"
-            LinkState.NOT_PAIRED -> "ペアリングが必要です"
+            LinkState.OFF -> R.string.link_off
+            LinkState.CONNECTING -> R.string.link_connecting
+            LinkState.ONLINE -> R.string.connected
+            LinkState.WAITING -> R.string.link_waiting
+            LinkState.ASLEEP -> R.string.link_asleep
+            LinkState.NOT_PAIRED -> R.string.link_not_paired
         }
     }
 }

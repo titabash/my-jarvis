@@ -28,7 +28,6 @@ class MainActivity : Activity() {
     private lateinit var caption: TextView
     private lateinit var answer: TextView
     private lateinit var connect: Button
-    private lateinit var wake: Button
     private var inFront = false
     private val refresh: () -> Unit = { runOnUiThread { show(); connectByItself() } }
 
@@ -41,8 +40,7 @@ class MainActivity : Activity() {
         caption = label(20f, Hud.CYAN, 0.08f).apply { gravity = Gravity.CENTER }
         answer = label(26f, Hud.WHITE).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }
         connect = pill("") { if (isLinkOn()) muse.stopForUser() else connect() }
-        wake = pill("呼びかけ") { toggleWake() }
-        val setup = pill("設定") { startActivity(Intent(this, SetupActivity::class.java)) }
+        val setup = pill(getString(R.string.settings)) { startActivity(Intent(this, SetupActivity::class.java)) }
 
         fun row(vararg views: View) = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -58,7 +56,7 @@ class MainActivity : Activity() {
                 addView(caption, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                 addView(ScrollView(context).apply { isFillViewport = true; addView(answer) },
                     LinearLayout.LayoutParams(dp(760), dp(112)).apply { topMargin = dp(8) })
-                addView(row(connect, wake, setup), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+                addView(row(connect, setup), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
             }, FrameLayout.LayoutParams(-1, -1))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -96,7 +94,7 @@ class MainActivity : Activity() {
     private var asked = false
     private var askedHands = false
 
-    /** Without the wake word, the microphone is never on behind a hidden screen. */
+    /** Unless this is the assistant, the microphone is never on behind a hidden screen. */
     override fun onStop() { muse.voice.cancelListening(); muse.listeners -= refresh; super.onStop() }
 
     private fun isLinkOn() = muse.isLinkOn
@@ -107,32 +105,28 @@ class MainActivity : Activity() {
         val ready = paired && PilotService.current != null
         core.mood = muse.mood
         caption.text = when (core.mood) {
-            CoreView.Mood.LISTENING -> "聞いています"
-            CoreView.Mood.SENDING -> "送っています"
-            CoreView.Mood.LOOKING -> "見ています"
-            CoreView.Mood.THINKING -> "考えています"
-            CoreView.Mood.SPEAKING -> "タップで返事を止める"
-            CoreView.Mood.STANDBY -> if (WakeService.isOn) "「Hey Muse」と呼ぶか、タップして話す" else "タップして話す"
-            CoreView.Mood.CONNECTING -> "接続しています"
+            CoreView.Mood.LISTENING -> getString(R.string.listening)
+            CoreView.Mood.SENDING -> getString(R.string.sending)
+            CoreView.Mood.LOOKING -> getString(R.string.looking)
+            CoreView.Mood.THINKING -> getString(R.string.thinking)
+            CoreView.Mood.SPEAKING -> getString(R.string.tap_to_silence)
+            CoreView.Mood.STANDBY -> getString(R.string.tap_to_talk)
+            CoreView.Mood.CONNECTING -> getString(R.string.connecting)
             CoreView.Mood.OFFLINE -> when {
                 muse.state == LinkState.ASLEEP -> getString(R.string.open_muse)
-                PilotService.current == null -> "画面操作の許可がオフです（USB経由でオンにします）"
-                !paired -> "タップしてペアリングへ"
-                else -> "タップして接続する"
+                PilotService.current == null -> getString(R.string.service_off)
+                !paired -> getString(R.string.tap_to_pair)
+                else -> getString(R.string.tap_to_connect)
             }
         }
         caption.setTextColor(if (core.mood == CoreView.Mood.THINKING) Hud.GOLD else Hud.CYAN)
         core.contentDescription = caption.text
         answer.text = voice.message
-        link.text = Muse.label(muse.state)
+        link.text = getString(Muse.label(muse.state))
         title.text = muse.agentName.uppercase()
         connect.text = getString(if (isLinkOn()) R.string.disconnect else R.string.connect)
         connect.isEnabled = isLinkOn() || ready && !muse.isPairing
         connect.lit(isLinkOn())
-        wake.text = if (WakeService.isOn) "呼びかけ  オン" else "呼びかけ  オフ"
-        wake.isEnabled = isLinkOn()
-        wake.visibility = if (WakeWord.available) View.VISIBLE else View.GONE
-        wake.lit(WakeService.isOn, Hud.GOLD)
     }
 
     private fun tapped() {
@@ -154,17 +148,7 @@ class MainActivity : Activity() {
         if (muse.consented) start() else ask(R.string.consent_title, R.string.consent, R.string.connect, start)
     }
 
-    private fun started() {
-        muse.start()
-        if (WakeWord.available && muse.wakeWanted && granted(Manifest.permission.RECORD_AUDIO)) runCatching { WakeService.start(this) }
-    }
-
-    private fun toggleWake() {
-        if (WakeService.isOn) { muse.wakeWanted = false; WakeService.stop(this) }
-        else ask(R.string.wake_title, R.string.wake_consent, R.string.wake_on) { withMicrophone(ASK_WAKE, ::wakeOn) }
-    }
-
-    private fun wakeOn() { muse.wakeWanted = true; WakeService.start(this) }
+    private fun started() = muse.start()
 
     private fun withMicrophone(code: Int, action: () -> Unit) =
         if (granted(Manifest.permission.RECORD_AUDIO)) action() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), code)
@@ -177,7 +161,6 @@ class MainActivity : Activity() {
             requestCode == ASK_NOTIFY -> started() // works without the notification too; this screen can also stop it
             !granted(Manifest.permission.RECORD_AUDIO) -> Unit
             requestCode == ASK_TALK -> muse.talk()
-            requestCode == ASK_WAKE -> wakeOn()
         }
     }
 
@@ -186,7 +169,6 @@ class MainActivity : Activity() {
     companion object {
         private const val ASK_NOTIFY = 1
         private const val ASK_TALK = 2
-        private const val ASK_WAKE = 3
         private const val ASK_HANDS = 4
         private const val ASK_CAMERA = 5
     }

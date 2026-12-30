@@ -28,12 +28,16 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+private val OPENING = Regex("""^(this|that|it)( is|['’]s)( an?| the)? """, RegexOption.IGNORE_CASE)
+
 /** The answer's first words as a title, when they are short enough to be one, and the rest. */
 fun titled(answer: String): Pair<String?, String> {
     val text = answer.trim()
-    val end = text.indexOfFirst { it == '\n' || it == '。' || it == '！' || it == ':' || it == '：' }
+    val end = text.indices.firstOrNull { text[it] in "\n。！:：" || text[it] in ".!" && (it == text.lastIndex || text[it + 1].isWhitespace()) } ?: -1
     val first = if (end < 0) text else text.substring(0, end).trim()
-    return if (first.length in 1..22) first.removeSuffix("です").removeSuffix("ですね").ifEmpty { first } to (if (end < 0) "" else text.substring(end + 1).trim()) else null to text
+    val name = first.removeSuffix("ですね").removeSuffix("です").replace(OPENING, "").replaceFirstChar { it.uppercase() }.ifEmpty { first }
+    val longest = if (first.all { it.code < 0x2000 }) 40 else 22 // Latin letters are half as wide
+    return if (first.length in 1..longest) name to (if (end < 0) "" else text.substring(end + 1).trim()) else null to text
 }
 
 /** Where the thing lies in the drawing, from the middle, and how large it is. */
@@ -274,7 +278,8 @@ class Look(private val service: AccessibilityService) : RoomGuest {
             val w = whole.width.toFloat(); val h = whole.height.toFloat()
             fun place(s: Sighting) = spot(s.left * w, s.top * h, s.right * w, s.bottom * h, w, h, span)
             val (named, unsure) = Things.find(context, whole).partition { it.score >= Things.SURE }
-            val finds = sorted(named.map { (ScanArt.JAPANESE[it.label] ?: it.label) to place(it) })
+            val names = Things.names(context)
+            val finds = sorted(named.map { (names[it.label] ?: it.label) to place(it) })
             // Without a name there may still be something in the middle that takes up a place of its own.
             val meant = named.firstOrNull { place(it) == finds.meant } ?: with(Things) { unsure.filter { 0.5f in it.left..it.right && 0.5f in it.top..it.bottom }.minByOrNull { it.size() } }
             fun part(s: Sighting, of: Sighting) = with(Things) { s.within(of) > 0.5f }

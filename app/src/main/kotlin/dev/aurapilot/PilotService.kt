@@ -498,9 +498,47 @@ class PilotService : AccessibilityService() {
         return panels().firstOrNull { it.pkg == app.pkg }?.id
     }
 
+    private var presented = emptySet<String>()
+    private var presentedFor = -1L
+    private var presentedAt = 0L
+
+    /** Has the Aura bring the panel into the wearer's view before it is operated: once for each request, and never while one of our own views is open. */
+    @Synchronized fun present(panel: Panel) {
+        val now = SystemClock.uptimeMillis()
+        val request = Muse.get(this).voice.asked
+        if (request != presentedFor || now - presentedAt > PRESENTED_MS) presented = emptySet()
+        presentedFor = request; presentedAt = now
+        if (panel.pkg in presented) return
+        val all = panels()
+        if (all.any { it.pkg == packageName && it.active }) return
+        val order = intoView(all, panel, all.map { it.pkg }.filter { it != packageName && !Policy.isSystem(it) && packageManager.getLaunchIntentForPackage(it) != null }.toSet()) ?: return
+        presented = presented + panel.pkg
+        android.util.Log.i("AuraPilot", "into view: ${if (order.isEmpty()) "tidy up" else "${order.size} to the front"}")
+        if (order.isEmpty()) tidyUp()
+        for (pkg in order) {
+            startActivity(packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val until = SystemClock.uptimeMillis() + FRONT_MS
+            while (SystemClock.uptimeMillis() < until && panels().none { it.pkg == pkg && it.active }) SystemClock.sleep(50)
+        }
+        SystemClock.sleep(CARRIED_MS) // it fades out, moves and fades in
+    }
+
     /** Non-empty texts by panel id. */
     fun texts(): Map<Int, List<UiText>> =
         nodes(null).map { it.ui }.filter { it.text.isNotBlank() }.groupBy { it.windowId }
+
+    /** Whether [panel] is in a language in which the app does not know the buttons that need a yes. */
+    fun isForeign(panel: Panel): Boolean {
+        val text = texts()[panel.id].orEmpty().joinToString("\n") { it.text }.take(4_000)
+        return Policy.foreign(text, language(text))
+    }
+
+    /** Android's own guess of a text's language, made on the glasses, and how sure it is. */
+    fun language(text: String): Pair<String, Float>? = if (text.isBlank()) null else runCatching {
+        val guess = getSystemService(android.view.textclassifier.TextClassificationManager::class.java).textClassifier
+            .detectLanguage(android.view.textclassifier.TextLanguage.Request.Builder(text).build())
+        if (guess.localeHypothesisCount == 0) null else guess.getLocale(0).let { it.language to guess.getConfidenceScore(it) }
+    }.getOrNull()
 
     /** One panel as a JPEG of at most [maxBytes], with its width and height, or null. */
     fun jpeg(panel: Int, maxBytes: Int): Triple<ByteArray, Int, Int>? {
@@ -546,10 +584,18 @@ class PilotService : AccessibilityService() {
                 val text = if (info.isPassword) "" else (info.text ?: info.contentDescription)?.toString().orEmpty()
                 val box = Rect().also(info::getBoundsInScreen).box()
                 found += Node(UiText(displayId, windowId, info.packageName?.toString().orEmpty(), text, box), info)
-            }
+            } else if (scrolledAway(info)) continue
             for (i in 0 until info.childCount) info.getChild(i)?.let(queue::addLast)
         }
         return found
+    }
+
+    /** A part of a web page above or below what is shown, with all it holds. Long pages have thousands, which took many seconds. */
+    private fun scrolledAway(info: AccessibilityNodeInfo): Boolean {
+        val top = info.extras.getInt("$UNCLIPPED.unclippedTop", NOWHERE); val high = info.extras.getInt("$UNCLIPPED.unclippedHeight", 0)
+        if (top == NOWHERE || high <= 0) return false
+        val shown = Rect().also(info::getBoundsInScreen) // cut to the page's edge
+        return top > shown.bottom || top + high < shown.top
     }
 
     /**
@@ -621,10 +667,16 @@ class PilotService : AccessibilityService() {
         private val RECENTER = setOf("中心を再設定", "Recenter")
         private val ALL_APPS = setOf("すべてのアプリ", "All apps", "All Apps")
         private val ENVIRONMENT = setOf("環境", "Environment")
+        private const val PRESENTED_MS = 60_000L
+        private const val FRONT_MS = 1_500L
+        private const val CARRIED_MS = 600L
         private const val MAX_SCROLLS = 30
         private val TIDY_UP = setOf("整理", "Tidy Up")
         private val SHADE_TITLES = setOf("クイック設定", "通知", "Quick settings", "Notifications")
         private const val MAX_NODES = 3_000
+        /** Where Chrome tells the places of what is scrolled away. */
+        private const val UNCLIPPED = "AccessibilityNodeInfo"
+        private const val NOWHERE = Int.MIN_VALUE
         private const val MAX_WINDOW_SHOTS = 4
         /** Stands for a control without a name, which the wearer has to agree to. */
         const val NAMELESS = "a button without a name"

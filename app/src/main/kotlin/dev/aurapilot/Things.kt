@@ -6,6 +6,9 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 
 /** The things in one picture, also those the detector has no name for. Works on the glasses only. */
 object Things {
+    /** The things' names in the user's language, by the model's English ones; none for English. */
+    fun names(context: Context) = context.getString(R.string.thing_names).split(",").filter { "=" in it }.associate { it.substringBefore("=") to it.substringAfter("=") }
+
     /** From this score on a name is believed; below it, only that there may be something. */
     const val SURE = 0.5f
     private const val MAYBE = 0.18f

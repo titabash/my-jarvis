@@ -13,15 +13,15 @@ disappears.
 
 > [!WARNING]
 > **This is an experimental personal project.** It has been tried on a single pair of XREAL Aura glasses (Android XR,
-> Android 14). The app's interface is in Japanese only, and there is no prebuilt APK: you build it yourself.
+> Android 14). The app is in English and Japanese, following the language of the glasses, and there is no prebuilt APK: you build it yourself.
 
 ## Features
 
 | | |
 |---|---|
 | **Talk from any app** | Once it is your default assistant, hold the Home button to start. Your request is sent when you stop talking, and you can follow up for 20 seconds after an answer without holding the button again. |
-| **Speak while it works** | Say "stop" or something new while it operates your apps or answers: it halts as soon as you speak and follows your new words. Holding the Home button stops it too.\* |
-| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume; line up all panels in front of you. Scroll in any direction, to the end or until a text appears; drag and zoom inside an app. Set sliders, edit text and control playback.\* |
+| **Speak while it works** | Call it by name while it operates your apps or answers: "JARVIS, stop" halts it at once, and "JARVIS, open YouTube instead" gives it new work. If it misses your voice, say the name three times in Settings to teach it. Holding the Home button stops it too.\* |
+| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume; line up all panels in front of you. A panel that is out of your view is brought in front of you before it is operated. Scroll in any direction, to the end or until a text appears; drag and zoom inside an app. Set sliders, edit text and control playback.\* |
 | **Status at a glance** | The core moves differently while it listens, sends, thinks, looks and speaks. Nothing is shown while it is idle. |
 | **A name you choose** | It answers to **JARVIS** out of the box. Pick another name the first time you open the app, or change it later. |
 | **"What is this?"** | Takes one photo, draws a glowing outline around the thing in front of you, and puts the answer in a bubble that stays beside it in the room. Off until you allow the camera. |
@@ -52,8 +52,8 @@ While connected, the following can be sent to your Muse on Meta's servers:
 
 - **Screen**: text on any open app panel, and images of individual panels.
 - **Voice**: what you say after the start sound, and in the 20 seconds after an answer while the core shows that it is
-  listening. The microphone also stays on while the agent works and answers, so that you can interrupt it; only parts with speech are sent.
-  That can include people talking near you.
+  listening. The microphone also stays on while the agent works and answers, waiting for its
+  name. Google's speech recognition, already on the Aura and running offline, checks for the name on the glasses; what is said without it is dropped, not sent.
 - **Camera**: one photo per request at most, only if you turned the camera on.
 
 The scan works differently: the camera runs for its whole 20 seconds, but the video is processed on the glasses. Neither the
@@ -119,8 +119,10 @@ The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/p
 - It can't be published on Google Play, whose
   [accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491) prohibits apps that plan and
   carry out actions on their own.
-- **Voices near you can interrupt it too**, because it can't tell who is speaking. What it has already done is not undone when
-  you stop it.
+- **Buttons with lasting effects are recognised by their words in English and Japanese.** On a panel in any other language, the agent
+  has to ask before it presses any button with a name, so using such apps takes more confirmations.
+- **Interrupting by name needs on-device speech recognition** for the glasses' language. Without it, hold the Home button to stop.
+  Anyone near you can call the name, and what it has already done is not undone when you stop it.
 
 ## Development
 
@@ -132,7 +134,6 @@ The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/p
 |---|---|
 | `scripts/interop.sh` | Tests the client against Meta's own protocol code. Needs `uv`, and `MUSE_SDK` set to a checkout of the SDK. |
 | `scripts/probe.sh` | Runs a single operation on the glasses over USB. |
-| `scripts/build-wakeword.sh` | Builds the optional "Hey Muse" detector, which is not included. Without it, the option is hidden. |
 | `appName`, `agentName` in `local.properties` | Change the app's name and the agent's default name in your own build. |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [SECURITY.md](SECURITY.md) to report a security problem

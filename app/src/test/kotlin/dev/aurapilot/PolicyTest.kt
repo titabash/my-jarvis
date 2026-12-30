@@ -24,4 +24,25 @@ class PolicyTest {
         assertFalse(Policy.mayPicture("com.google.android.apps.vr.camera"))
         assertTrue(Policy.mayPicture("com.android.settings"))
     }
+
+    @Test fun everyNamedButtonIsAskedAboutInALanguageTheWordsDoNotCover() {
+        listOf("Отправить", "보내기", "إرسال", "Löschen", "ส่ง").forEach { assertNotNull(it, Policy.question("com.example", listOf(it))) }
+        listOf("Acheter", "提交订单", "Comprar").forEach {
+            assertNotNull(it, Policy.question("com.example", listOf(it)) { true })
+            assertNull(it, Policy.question("com.example", listOf(it)) { false })
+        }
+        listOf("次へ", "ｶﾒﾗ", "ＯＫ", "設定 (2)", "Next").forEach { assertNull(it, Policy.question("com.example", listOf(it))) }
+        assertNull(Policy.question("com.example", listOf("12:30", "")) { true })
+    }
+
+    @Test fun aPanelsLanguageIsJudgedByTheGuessOrElseByItsLetters() {
+        assertTrue(Policy.foreign("Acheter maintenant", "fr" to 0.9f))
+        assertFalse(Policy.foreign("Buy now", "en" to 0.9f))
+        assertFalse(Policy.foreign("次へ", "ja" to 0.9f))
+        assertTrue(Policy.foreign("立即购买 加入购物车", null))
+        assertTrue(Policy.foreign("Paramètres généraux", "en" to 0.3f))
+        assertFalse(Policy.foreign("設定を開く Wi-Fi", null))
+        assertFalse(Policy.foreign("Settings Display", null))
+        assertFalse(Policy.foreign("12:30", null))
+    }
 }

@@ -55,12 +55,12 @@ class Badge(private val service: AccessibilityService) {
         })
         view.mood = if (muse.isTalking || muse.waking) muse.mood else if (scanning) CoreView.Mood.LOOKING else previewMood
         view.contentDescription = when (view.mood) {
-            CoreView.Mood.LISTENING -> "録音中"
-            CoreView.Mood.SENDING -> "送信中"
-            CoreView.Mood.SPEAKING -> "返事中"
-            CoreView.Mood.LOOKING -> if (scanning) "スキャン中" else "撮影中"
-            CoreView.Mood.CONNECTING -> "接続中"
-            else -> "考え中"
+            CoreView.Mood.LISTENING -> service.getString(R.string.badge_listening)
+            CoreView.Mood.SENDING -> service.getString(R.string.badge_sending)
+            CoreView.Mood.SPEAKING -> service.getString(R.string.badge_speaking)
+            CoreView.Mood.LOOKING -> if (scanning) service.getString(R.string.scanning) else service.getString(R.string.badge_photo)
+            CoreView.Mood.CONNECTING -> service.getString(R.string.badge_connecting)
+            else -> service.getString(R.string.badge_thinking)
         }
     }
 

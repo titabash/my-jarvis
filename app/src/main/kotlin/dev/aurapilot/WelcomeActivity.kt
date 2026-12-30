@@ -43,20 +43,20 @@ class WelcomeActivity : Activity() {
     private fun naming() {
         val field = nameField(this, muse.agentName)
         lateinit var next: Button
-        next = pill("次へ") { AgentName.clean(field.text.toString())?.let { muse.agentName = it; go(1) } ?: field.setError("名前を入れてください") }
-        page("エージェントに名前を付けてください", getString(R.string.name_about), field, next.apply { lit(true) })
+        next = pill(getString(R.string.next)) { AgentName.clean(field.text.toString())?.let { muse.agentName = it; go(1) } ?: field.setError(getString(R.string.name_missing)) }
+        page(getString(R.string.name_title), getString(R.string.name_about), field, next.apply { lit(true) })
     }
 
     private fun assistant() {
         val name = muse.agentName
-        if (isAssistant(this)) return page("${name}が標準のアシスタントです", getString(R.string.assistant_done), pill("次へ") { go(2) }.apply { lit(true) })
-        page("標準のアシスタントを${name}にします", getString(R.string.assistant_steps, name, getString(R.string.app_name)),
-            pill("設定を開く") { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.apply { lit(true) }, pill("あとで") { go(2) })
+        if (isAssistant(this)) return page(getString(R.string.assistant_is, name), getString(R.string.assistant_done), pill(getString(R.string.next)) { go(2) }.apply { lit(true) })
+        page(getString(R.string.assistant_title, name), getString(R.string.assistant_steps, name, getString(R.string.app_name)),
+            pill(getString(R.string.open_settings)) { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.apply { lit(true) }, pill(getString(R.string.later)) { go(2) })
     }
 
     private fun ready() {
         val how = if (isAssistant(this)) R.string.ready_home else R.string.ready_app
-        page("準備ができました", getString(how, muse.agentName), pill("はじめる") {
+        page(getString(R.string.ready_title), getString(how, muse.agentName), pill(getString(R.string.start)) {
             muse.welcomed = true
             finish()
         }.apply { lit(true) })

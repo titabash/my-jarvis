@@ -35,10 +35,10 @@ class TalkTile : TileService() {
         tile.label = getString(R.string.tile, muse.agentName)
         tile.state = if (state == Voice.State.IDLE) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         tile.subtitle = when {
-            state == Voice.State.LISTENING -> "聞いています"
-            state != Voice.State.IDLE -> "押すと止めます"
-            muse.state != LinkState.ONLINE -> "未接続"
-            else -> "押して話す"
+            state == Voice.State.LISTENING -> getString(R.string.listening)
+            state != Voice.State.IDLE -> getString(R.string.tile_stop)
+            muse.state != LinkState.ONLINE -> getString(R.string.tile_off)
+            else -> getString(R.string.tile_talk)
         }
         tile.updateTile()
     }
@@ -48,10 +48,10 @@ class TalkTile : TileService() {
         fun offer(context: Context, done: (String) -> Unit) = context.getSystemService(StatusBarManager::class.java).requestAddTileService(
             ComponentName(context, TalkTile::class.java), context.getString(R.string.tile, Muse.get(context).agentName), Icon.createWithResource(context, R.drawable.ic_agent), context.mainExecutor) {
             done(when (it) {
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "追加しました"
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "追加済みです"
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "追加しませんでした"
-                else -> "追加できませんでした ($it)"
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> context.getString(R.string.tile_added)
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> context.getString(R.string.tile_there)
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> context.getString(R.string.tile_not_added)
+                else -> context.getString(R.string.tile_failed, it)
             })
         }
     }

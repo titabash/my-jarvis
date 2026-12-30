@@ -24,4 +24,9 @@ class LookTest {
     @Test fun `a short first sentence is the title`() = assertEquals("モンステラ" to "葉が大きい植物です。", titled("モンステラです。葉が大きい植物です。"))
     @Test fun `a long first sentence is not`() = "これは熱帯アメリカ原産で葉に切れ込みがある大きな観葉植物です。".let { assertEquals(null to it, titled(it)) }
     @Test fun `a name alone is all title`() = assertEquals("マグカップ" to "", titled("マグカップ"))
+    @Test fun `English answers get a title too`() {
+        assertEquals("Monstera" to "It has large leaves.", titled("This is a Monstera. It has large leaves."))
+        assertEquals("Mug" to "", titled("It’s a mug."))
+        assertEquals("Python 3.14 book" to "Good for beginners.", titled("Python 3.14 book. Good for beginners."))
+    }
 }

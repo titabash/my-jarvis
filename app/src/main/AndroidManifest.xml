@@ -4,13 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- To talk to the Muse, after the button or the wake word. -->
+    <!-- To talk to the Muse, after the button, and to hear its name while it works. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- The middle finger pinch, only while the user has it switched on. -->
     <uses-permission android:name="android.permission.HAND_TRACKING" />
-    <!-- "Hey Muse", only while the user has it switched on. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- One picture of what the wearer sees, only to answer what they just asked. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Keeps the answer to "what is this?" in its place in the room. -->
@@ -30,6 +27,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
@@ -71,10 +71,6 @@
                 android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
                 android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_MANAGED" />
         </activity>
-        <service
-            android:name=".WakeService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
 
         <!-- Only the system can bind to it. -->
         <service
@@ -127,6 +123,5 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
         <receiver android:name=".StopReceiver" android:exported="false" />
-        <receiver android:name=".WakeOffReceiver" android:exported="false" />
     </application>
 </manifest>

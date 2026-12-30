@@ -39,20 +39,22 @@ object ScreenCommands {
         }
         val panel = service.panels().firstOrNull { it.id == params.optInt("panel", -1) }
             ?: return PilotService.failure("no such panel; call screen.read again")
+        if (command != "screen.screenshot") service.present(panel)
         val gesture = params.optString("method") == "gesture"
         val text = params.optString("text")
+        fun ask(texts: List<String>) = if (confirmed) null else Policy.question(panel.pkg, texts) { service.isForeign(panel) }
         return when (command) {
             "screen.tap" -> flat(service.tap(text, panel.pkg, gesture, panel.id,
-                if (params.has("index")) params.getInt("index") else null) { if (confirmed) null else Policy.question(panel.pkg, it) })
+                if (params.has("index")) params.getInt("index") else null) { ask(it) })
             "screen.long_press" -> flat(service.longPress(text, panel.id))
             "screen.type" -> flat(service.type(text, params.optString("field"), panel.id, params.optBoolean("submit")))
             "screen.drag" -> {
                 fun end(name: String) = PilotService.End(params.optString(name), params.optDouble("${name}_x", -1.0), params.optDouble("${name}_y", -1.0))
                 val from = end("from"); val to = end("to")
                 if (listOf(from, to).any { it.text.isEmpty() && (it.x !in 0.0..100.0 || it.y !in 0.0..100.0) }) PilotService.failure("give a text or a place in percent (0 to 100) for both ends")
-                else flat(service.drag(panel, from, to, params.optBoolean("hold")) { if (confirmed) null else Policy.question(panel.pkg, it) })
+                else flat(service.drag(panel, from, to, params.optBoolean("hold")) { ask(it) })
             }
-            "screen.set_slider" -> flat(service.slide(panel, text, params.optDouble("percent", 0.0)) { if (confirmed) null else Policy.question(panel.pkg, it) })
+            "screen.set_slider" -> flat(service.slide(panel, text, params.optDouble("percent", 0.0)) { ask(it) })
             "screen.scroll" -> {
                 val way = params.optString("direction").ifEmpty { "down" }.let { d -> Way.entries.firstOrNull { it.name.equals(d, ignoreCase = true) } }
                     ?: return PilotService.failure("direction is down, up, left or right")
@@ -64,9 +66,9 @@ object ScreenCommands {
                     ?: return PilotService.failure("how is tap, double, hold, zoom_in or zoom_out")
                 val x = params.optDouble("x", 50.0); val y = params.optDouble("y", 50.0)
                 if (x !in 0.0..100.0 || y !in 0.0..100.0) PilotService.failure("x and y are percent, 0 to 100")
-                else flat(service.touch(panel, how, x, y) { texts -> if (confirmed) null else if (PilotService.NAMELESS in texts) "Not pressed yet: this button has no name. Look at a picture of the panel; tell the user what it seems to do, and if they say yes, call again with confirmed true." else Policy.question(panel.pkg, texts) })
+                else flat(service.touch(panel, how, x, y) { texts -> if (confirmed) null else if (PilotService.NAMELESS in texts) "Not pressed yet: this button has no name. Look at a picture of the panel; tell the user what it seems to do, and if they say yes, call again with confirmed true." else ask(texts) })
             }
-            "screen.action" -> flat(service.act(panel.id, text, params.optString("action")) { if (confirmed) null else Policy.question(panel.pkg, it) })
+            "screen.action" -> flat(service.act(panel.id, text, params.optString("action")) { ask(it) })
             "screen.edit" -> flat(service.edit(panel.id, params.optString("field"), params.optString("do"), text))
             "screen.screenshot" -> if (!Policy.mayPicture(panel.pkg)) PilotService.failure("no pictures of this panel: it could show the room")
                 else service.also { it.effects.clear() }.jpeg(panel.id, MAX_JPEG)?.let { (bytes, width, height) ->
@@ -128,28 +130,28 @@ object ScreenCommands {
     /** What the wearer sees below the core while it happens. What is typed is not repeated there. */
     private fun doing(service: PilotService, command: String, params: JSONObject): String? {
         val text = params.optString("text").replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }
-        fun app() = findApps(service.apps(), params.optString("app")).singleOrNull()?.name ?: "アプリ"
+        fun app() = findApps(service.apps(), params.optString("app")).singleOrNull()?.name ?: service.getString(R.string.doing_an_app)
         return when (command) {
-            "app.open" -> "${app()}を開いています"
-            "app.close" -> "${app()}を閉じています"
-            "app.tidy_up" -> "パネルを整理しています"
-            "view.recenter" -> "正面を合わせています"
-            "app.resize" -> "${app()}の大きさを変えています"
-            "screen.read" -> "画面を読んでいます"
-            "screen.tap" -> "「$text」を押しています"
-            "screen.long_press" -> "「$text」を長押ししています"
-            "screen.type" -> "文字を入力しています"
-            "screen.scroll" -> "スクロールしています"
-            "screen.drag" -> "ドラッグしています"
-            "screen.touch" -> when (params.optString("how").lowercase()) { "zoom_in" -> "拡大しています"; "zoom_out" -> "縮小しています"; else -> "押しています" }
-            "screen.action" -> "「$text」を操作しています"
-            "screen.edit" -> "文字を編集しています"
-            "screen.set_slider" -> "スライダーを動かしています"
-            "screen.screenshot" -> "画面を見ています"
-            "display.show_image" -> "画像を表示します"
-            "view.scan" -> if (params.optBoolean("on", true)) "視界をスキャンします" else null
-            "device.volume" -> if (params.has("percent")) "音量を${params.optInt("percent").coerceIn(0, 100)}%にしています" else null
-            "screen.key" -> when (params.optString("key")) { "back" -> "戻ります"; "home" -> "ホームを開きます"; "lock" -> "ロックします"; else -> null }
+            "app.open" -> service.getString(R.string.doing_open, app())
+            "app.close" -> service.getString(R.string.doing_close, app())
+            "app.tidy_up" -> service.getString(R.string.doing_tidy)
+            "view.recenter" -> service.getString(R.string.doing_recenter)
+            "app.resize" -> service.getString(R.string.doing_resize, app())
+            "screen.read" -> service.getString(R.string.doing_read)
+            "screen.tap" -> service.getString(R.string.doing_tap, text)
+            "screen.long_press" -> service.getString(R.string.doing_long_press, text)
+            "screen.type" -> service.getString(R.string.doing_type)
+            "screen.scroll" -> service.getString(R.string.doing_scroll)
+            "screen.drag" -> service.getString(R.string.doing_drag)
+            "screen.touch" -> when (params.optString("how").lowercase()) { "zoom_in" -> service.getString(R.string.doing_zoom_in); "zoom_out" -> service.getString(R.string.doing_zoom_out); else -> service.getString(R.string.doing_touch) }
+            "screen.action" -> service.getString(R.string.doing_action, text)
+            "screen.edit" -> service.getString(R.string.doing_edit)
+            "screen.set_slider" -> service.getString(R.string.doing_slider)
+            "screen.screenshot" -> service.getString(R.string.doing_screenshot)
+            "display.show_image" -> service.getString(R.string.doing_image)
+            "view.scan" -> if (params.optBoolean("on", true)) service.getString(R.string.doing_scan) else null
+            "device.volume" -> if (params.has("percent")) service.getString(R.string.doing_volume, params.optInt("percent").coerceIn(0, 100)) else null
+            "screen.key" -> when (params.optString("key")) { "back" -> service.getString(R.string.doing_back); "home" -> service.getString(R.string.doing_home); "lock" -> service.getString(R.string.doing_lock); else -> null }
             else -> null
         }
     }
@@ -182,6 +184,7 @@ object ScreenCommands {
     private fun names(apps: List<App>) = JSONArray(apps.map { JSONObject().put("name", it.name).put("app", it.pkg) })
 
     private fun open(service: PilotService, query: String) = app(service, query) { app ->
+        service.panels().firstOrNull { it.pkg == app.pkg }?.let(service::present)
         service.open(app)?.let { id -> service.panels().firstOrNull { it.id == id }?.let { service.spotlight(Effects.Kind.OPEN, it) }; id }?.let { ok(JSONObject().put("app", app.pkg).put("name", app.name).put("panel", it)) }
             ?: PilotService.failure("${app.name} did not show a panel that can be read")
     }
@@ -303,6 +306,7 @@ An app on XREAL Aura glasses (Android XR). Apps float around the wearer as panel
 - A panel that is not in front can still be read, pressed and scrolled with the default method.
 - To find something further along, screen.scroll with until; it also goes sideways and to the end.
 - For what has no text (maps, pictures, videos, icons): take a screenshot, then screen.touch or screen.drag with places in percent. These need the panel in front; app.open brings it there.
+- The panel you operate is brought into the wearer's view by itself; no need to tidy up for that.
 - Prefer screen.read to screen.screenshot; take a picture only when text is not enough.
 - When the wearer asks about something around them ("what is this?", "translate this"), call camera.capture, open the file at the
   path it returns, then answer about the thing in the middle. Your answer is spoken and also shown in a bubble beside that thing,

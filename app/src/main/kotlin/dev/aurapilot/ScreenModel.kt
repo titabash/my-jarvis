@@ -18,6 +18,18 @@ enum class Way { DOWN, UP, RIGHT, LEFT }
 /** One window; Android XR stacks panels that look apart in the room on the same coordinates. */
 data class Panel(val displayId: Int, val id: Int, val pkg: String, val active: Boolean, val box: Box)
 
+/**
+ * The apps to bring to the front, in order, so that the Aura carries [target] into the wearer's view: it does that when an open
+ * app comes to the front from behind another one and is out of view. Empty when no other app is there to come from behind, null
+ * when it is better left alone. [apps] are the packages that can be brought to the front.
+ */
+fun intoView(panels: List<Panel>, target: Panel, apps: Set<String>): List<String>? {
+    if (target.pkg !in apps || panels.count { it.pkg == target.pkg } > 1) return null // which of its panels would come is open
+    if (!target.active) return listOf(target.pkg)
+    val other = panels.firstOrNull { it.pkg != target.pkg && it.pkg in apps } ?: return emptyList()
+    return listOf(other.pkg, target.pkg)
+}
+
 /** Exact matches, or partial ones when nothing matches exactly. */
 fun findTexts(nodes: List<UiText>, query: String): List<UiText> {
     if (query.isBlank()) return emptyList()

@@ -9,7 +9,11 @@ fun name(key: String, usual: String) = own.getProperty(key) ?: usual
 android {
     namespace = "dev.aurapilot"
     compileSdk = 36
-    androidResources { noCompress += "task" } // the model is read in place
+    androidResources {
+        noCompress += "task" // the model is read in place
+        generateLocaleConfig = true // so that the user can choose the app's language in the system's settings
+    }
+    lint { error += listOf("MissingTranslation", "ExtraTranslation", "HardcodedText") }
     defaultConfig {
         applicationId = "dev.aurapilot"
         minSdk = 34 // takeScreenshotOfWindow / getBoundsInWindow

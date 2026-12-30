@@ -133,7 +133,7 @@ class Scan(private val service: AccessibilityService) {
         private fun fail(why: String) {
             if (over) return
             Log.w("AuraPilot", "no scan: $why")
-            PilotService.current?.caption("スキャンできませんでした")
+            PilotService.current?.caption(service.getString(R.string.scan_failed))
             main.post(finish)
         }
 
@@ -237,7 +237,7 @@ class Scan(private val service: AccessibilityService) {
         private inner class Frame(context: Context, var track: Track) : View(context) {
             var others: List<RectF> = emptyList()
             var scale = 1f
-            private val art = ScanArt()
+            private val art = ScanArt(Things.names(service))
             private var w = 0f
             private var h = 0f
             private var drawn = SystemClock.uptimeMillis()
@@ -264,7 +264,7 @@ class Scan(private val service: AccessibilityService) {
 
         /** Time, direction and count, which go along with the head. */
         private inner class Display(context: Context) : View(context) {
-            private val art = ScanArt()
+            private val art = ScanArt(Things.names(service))
             private val battery = context.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             private val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
             override fun onDraw(canvas: Canvas) {

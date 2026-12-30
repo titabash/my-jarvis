@@ -34,3 +34,12 @@ The package is still called `dev.aurapilot`, the project's first name. Changing 
 ## License
 
 By contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).
+
+## Translations
+
+Texts for the user are in `app/src/main/res/values/strings.xml` (English) and `values-ja/strings.xml` (Japanese). To add a
+language, copy the English file to `values-<language>/strings.xml` and translate it. Set `language` to its language tag, and
+`thing_names` to the names of the things the view scan knows, as `english=translation` pairs separated by commas (the
+Japanese file has all 80). The tests check that no text is missing and that none is written in the code.
+
+The words that mark a button as having lasting effects are in `Policy.kt`.

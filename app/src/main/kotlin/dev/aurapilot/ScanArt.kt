@@ -19,7 +19,8 @@ class Mark(val id: Int, val label: String, val score: Float, val box: RectF, val
 class ScanMoment(val age: Long, val left: Long, val whole: Long, val count: Int, /** Whether a found thing is straight ahead. */ val aimed: Boolean, /** Degrees to the right of where it began. */ val heading: Float?, val clock: String, val battery: Int)
 
 /** Draws the scan over the room. The display adds light to what is behind it, so everything is thin bright line, and black is clear. */
-class ScanArt {
+/** [names]: the things' names in the user's language, by the model's English ones. */
+class ScanArt(private val names: Map<String, String> = emptyMap()) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -113,7 +114,7 @@ class ScanArt {
 
     /** A line leads from the frame to the name, on whichever side has room. */
     private fun label(c: Canvas, w: Float, h: Float, mark: Mark, box: RectF, looked: Boolean, a: Float, others: List<RectF>) {
-        val name = mark.label.uppercase(); val local = JAPANESE[mark.label]
+        val name = mark.label.uppercase(); val local = names[mark.label]
         val size = if (looked) 30f else 24f
         text.textSize = size
         val wide = max(text.measureText(name) + 74, 150f); val high = size + 34
@@ -160,15 +161,5 @@ class ScanArt {
 
     companion object {
         private const val SWEEP_MS = 1_000L
-        /** The names the model knows. */
-        val JAPANESE = ("person=人,bicycle=自転車,car=車,motorcycle=バイク,airplane=飛行機,bus=バス,train=電車,truck=トラック,boat=船,traffic light=信号機," +
-            "fire hydrant=消火栓,stop sign=停止標識,parking meter=パーキングメーター,bench=ベンチ,bird=鳥,cat=猫,dog=犬,horse=馬,sheep=羊,cow=牛,elephant=ゾウ," +
-            "bear=クマ,zebra=シマウマ,giraffe=キリン,backpack=リュック,umbrella=傘,handbag=バッグ,tie=ネクタイ,suitcase=スーツケース,frisbee=フリスビー,skis=スキー板," +
-            "snowboard=スノーボード,sports ball=ボール,kite=凧,baseball bat=バット,baseball glove=グローブ,skateboard=スケートボード,surfboard=サーフボード," +
-            "tennis racket=ラケット,bottle=ボトル,wine glass=ワイングラス,cup=カップ,fork=フォーク,knife=ナイフ,spoon=スプーン,bowl=ボウル,banana=バナナ,apple=リンゴ," +
-            "sandwich=サンドイッチ,orange=オレンジ,broccoli=ブロッコリー,carrot=ニンジン,hot dog=ホットドッグ,pizza=ピザ,donut=ドーナツ,cake=ケーキ,chair=椅子,couch=ソファ," +
-            "potted plant=観葉植物,bed=ベッド,dining table=テーブル,toilet=トイレ,tv=モニター,laptop=ノートパソコン,mouse=マウス,remote=リモコン,keyboard=キーボード," +
-            "cell phone=スマホ,microwave=電子レンジ,oven=オーブン,toaster=トースター,sink=シンク,refrigerator=冷蔵庫,book=本,clock=時計,vase=花瓶,scissors=はさみ," +
-            "teddy bear=ぬいぐるみ,hair drier=ドライヤー,toothbrush=歯ブラシ").split(",").associate { it.substringBefore("=") to it.substringAfter("=") }
     }
 }
