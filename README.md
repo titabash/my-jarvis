@@ -20,7 +20,8 @@ disappears.
 | | |
 |---|---|
 | **Talk from any app** | Once it is your default assistant, hold the Home button to start. Your request is sent when you stop talking, and you can follow up for 20 seconds after an answer without holding the button again. |
-| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume. Drag things inside an app and set sliders.\* |
+| **Speak while it works** | Say "stop" or something new while it operates your apps or answers: it halts as soon as you speak and follows your new words. Holding the Home button stops it too.\* |
+| **App control** | Open, close and resize apps; read, tap, long-press, scroll and type; go back or home; change the volume; line up all panels in front of you. Scroll in any direction, to the end or until a text appears; drag and zoom inside an app. Set sliders, edit text and control playback.\* |
 | **Status at a glance** | The core moves differently while it listens, sends, thinks, looks and speaks. Nothing is shown while it is idle. |
 | **A name you choose** | It answers to **JARVIS** out of the box. Pick another name the first time you open the app, or change it later. |
 | **"What is this?"** | Takes one photo, draws a glowing outline around the thing in front of you, and puts the answer in a bubble that stays beside it in the room. Off until you allow the camera. |
@@ -50,7 +51,9 @@ own account. The app connects to it with a Kotlin implementation of the
 While connected, the following can be sent to your Muse on Meta's servers:
 
 - **Screen**: text on any open app panel, and images of individual panels.
-- **Voice**: what you say after the start sound, and in the 20 seconds after an answer while the core shows that it is listening.
+- **Voice**: what you say after the start sound, and in the 20 seconds after an answer while the core shows that it is
+  listening. The microphone also stays on while the agent works and answers, so that you can interrupt it; only parts with speech are sent.
+  That can include people talking near you.
 - **Camera**: one photo per request at most, only if you turned the camera on.
 
 The scan works differently: the camera runs for its whole 20 seconds, but the video is processed on the glasses. Neither the
@@ -110,11 +113,14 @@ The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/p
 
 - **If your Muse is asleep, you need your phone to wake it.** Meta's server does not yet accept wake requests from gadgets
   like this one. When that happens, the app asks you to open the Muse app.
-- The agent can't move app panels around the room: we found no way for an app to do that. You can still move them by hand.
+- The agent can't put a single app panel at a chosen place or switch on follow mode: we found no way for an app to do that. It can
+  line all panels up in front of you, and you can still move them by hand.
 - It can't operate immersive 3D apps, and it doesn't enter passwords.
 - It can't be published on Google Play, whose
   [accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491) prohibits apps that plan and
   carry out actions on their own.
+- **Voices near you can interrupt it too**, because it can't tell who is speaking. What it has already done is not undone when
+  you stop it.
 
 ## Development
 
@@ -128,6 +134,9 @@ The scripts look for `adb` in the default macOS location. Elsewhere, put `ADB=/p
 | `scripts/probe.sh` | Runs a single operation on the glasses over USB. |
 | `scripts/build-wakeword.sh` | Builds the optional "Hey Muse" detector, which is not included. Without it, the option is hidden. |
 | `appName`, `agentName` in `local.properties` | Change the app's name and the agent's default name in your own build. |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [SECURITY.md](SECURITY.md) to report a security problem
+privately.
 
 ## License
 

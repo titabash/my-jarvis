@@ -24,6 +24,24 @@ class TurnTest {
         }
     }
 
+    @Test fun wordsAddedWhileItWorksKeepTheTurnOpenUntilAnswered() {
+        val turn = Turn("note", null, 0)
+        turn.feed(event("message.assistant", JSONObject().put("message_id", "a").put("reply_to_message_id", "note").put("display_text", "開きます")), 0)
+        turn.join("stop", 1_000)
+        assertFalse(turn.complete(10_000, 0))
+        turn.feed(event("message.assistant", JSONObject().put("message_id", "b").put("reply_to_message_id", "stop").put("display_text", "止めました")), 11_000)
+        assertEquals(listOf("開きます", "止めました"), turn.replies.map { it.text })
+        assertTrue(turn.complete(15_000, 0))
+    }
+
+    @Test fun addedWordsAnsweredTogetherWithTheRestDoNotHoldForever() {
+        val turn = Turn("note", null, 0)
+        turn.join("more", 0)
+        turn.feed(event("message.assistant", JSONObject().put("message_id", "a").put("reply_to_message_id", "note").put("display_text", "はい")), 1_000)
+        assertFalse(turn.complete(20_000, 0))
+        assertTrue(turn.complete(31_500, 0))
+    }
+
     @Test fun waitsWhileTheMuseWorks() {
         val turn = Turn("note", null, 0)
         turn.feed(event("task.status", JSONObject().put("status", "running").put("reply_to_message_id", "note")), 0)

@@ -74,7 +74,7 @@ class Muse private constructor(private val context: Context) {
     val mood get() = when {
         voice.looking -> CoreView.Mood.LOOKING
         waking -> CoreView.Mood.CONNECTING
-        voice.state == Voice.State.LISTENING -> CoreView.Mood.LISTENING
+        voice.interrupting || voice.state == Voice.State.LISTENING -> CoreView.Mood.LISTENING
         voice.state == Voice.State.SENDING -> CoreView.Mood.SENDING
         voice.state == Voice.State.THINKING -> CoreView.Mood.THINKING
         voice.state == Voice.State.SPEAKING -> CoreView.Mood.SPEAKING

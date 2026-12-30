@@ -7,6 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenModelTest {
+    @Test fun `showing what is on the right moves the finger left, inside the box`() {
+        val box = Box(100, 50, 900, 450)
+        val s = swipeIn(box, Way.RIGHT)
+        assertTrue(s.toX < s.fromX && s.fromY == s.toY)
+        for (way in Way.entries) swipeIn(box, way).let { assertTrue(box.contains(it.fromX, it.fromY) && box.contains(it.toX, it.toY)) }
+        assertEquals(s.fromX, swipeIn(box, Way.LEFT).toX)
+    }
+    @Test fun `a system panel touched last is not in front of the focused app`() {
+        assertEquals(false, inFront(focused = false, active = true, anyFocused = true))
+        assertTrue(inFront(focused = true, active = false, anyFocused = true))
+        assertTrue(inFront(focused = false, active = true, anyFocused = false))
+    }
     @Test fun `a place in percent lies in the panel, also at its edges`() {
         val box = Box(0, 32, 1_000, 832)
         assertEquals(500 to 432, pointIn(box, 50.0, 50.0))
@@ -38,11 +50,11 @@ class ScreenModelTest {
 
     @Test fun swipeDownTheListMovesTheFingerUpInsideTheBox() {
         val box = Box(100, 200, 500, 1200)
-        val s = swipeIn(box, forward = true)
-        assertEquals(300, s.x)
+        val s = swipeIn(box, Way.DOWN)
+        assertEquals(300, s.fromX)
         assertTrue(s.fromY > s.toY)
         assertTrue(s.fromY in 201..1199 && s.toY in 201..1199)
-        assertEquals(s.fromY, swipeIn(box, forward = false).toY)
+        assertEquals(s.fromY, swipeIn(box, Way.UP).toY)
     }
 
     @Test fun uniformPixelsAreReportedAsBlank() {

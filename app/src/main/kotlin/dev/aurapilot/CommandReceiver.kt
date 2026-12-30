@@ -33,8 +33,9 @@ class CommandReceiver : BroadcastReceiver() {
         when (val command = intent.getStringExtra("cmd")) {
             "read" -> service.read()
             "tap" -> service.tap(intent.getStringExtra("text").orEmpty(), pkg, gesture)
-            "scroll" -> service.scroll(intent.getStringExtra("to") != "up", pkg, gesture)
+            "scroll" -> service.scroll(if (intent.getStringExtra("to") == "up") Way.UP else Way.DOWN, pkg, gesture)
             "nodes" -> service.nodeDump(pkg)
+            "actions" -> JSONObject().put("ok", true).put("actions", service.systemActionLabels().toString())
             "shot" -> service.screenshot(pkg)
             // Exactly what the Muse would get, without a connection.
             "muse" -> ScreenCommands.run(intent.getStringExtra("text").orEmpty(), JSONObject(intent.getStringExtra("params") ?: "{}"))

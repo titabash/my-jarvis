@@ -9,6 +9,7 @@ object ScreenCommands {
     fun run(command: String, params: JSONObject): JSONObject {
         if (command == "device.guide") return ok(JSONObject().put("format", "markdown").put("guide", GUIDE + (PilotService.current?.let { "- The wearer named you \"${Muse.get(it).agentName}\" on these glasses: answer to it, and use it when asked your name here.\n" } ?: "")))
         val service = PilotService.current ?: return PilotService.failure("the accessibility service is off")
+        Muse.get(service).voice.operatingBlocked()?.let { return PilotService.failure(it) }
         val confirmed = params.optBoolean("confirmed")
         doing(service, command, params)?.let(service::caption)
         when (command) {
@@ -17,6 +18,8 @@ object ScreenCommands {
                 return read(service, params.optBoolean("system"))
             }
             "screen.key" -> return service.key(params.optString("key")).let { if (it) ok(JSONObject()) else PilotService.failure("that key did not work") }
+            "app.tidy_up" -> return flat(service.tidyUp())
+            "view.recenter" -> return flat(service.recenter())
             "app.list" -> return ok(JSONObject().put("apps", names(service.apps())))
             "app.open" -> return open(service, params.optString("app"))
             "app.close" -> return app(service, params.optString("app")) { flat(service.close(it)) }
@@ -24,6 +27,7 @@ object ScreenCommands {
                 flat(service.resize(it, params.optInt("width").coerceIn(400, 1_920), params.optInt("height").coerceIn(300, 1_200), params.optBoolean("reopen")))
             }
             "device.volume" -> return volume(service, params)
+            "device.media" -> return media(service, params.optString("do"))
             "camera.capture" -> return look(service)
             "display.show_image" -> return show(service, params)
             "display.hide_image" -> { service.show.close(); return ok(JSONObject()) }
@@ -49,7 +53,21 @@ object ScreenCommands {
                 else flat(service.drag(panel, from, to, params.optBoolean("hold")) { if (confirmed) null else Policy.question(panel.pkg, it) })
             }
             "screen.set_slider" -> flat(service.slide(panel, text, params.optDouble("percent", 0.0)) { if (confirmed) null else Policy.question(panel.pkg, it) })
-            "screen.scroll" -> flat(service.scroll(params.optString("direction") != "up", panel.pkg, gesture, panel.id))
+            "screen.scroll" -> {
+                val way = params.optString("direction").ifEmpty { "down" }.let { d -> Way.entries.firstOrNull { it.name.equals(d, ignoreCase = true) } }
+                    ?: return PilotService.failure("direction is down, up, left or right")
+                val until = params.optString("until")
+                flat(service.scroll(way, panel.pkg, gesture, panel.id, if (until.isNotEmpty() || params.optBoolean("to_end")) 30 else params.optInt("times", 1), until, params.optString("within")))
+            }
+            "screen.touch" -> {
+                val how = PilotService.Touch.entries.firstOrNull { it.name.equals(params.optString("how").ifEmpty { "tap" }, ignoreCase = true) }
+                    ?: return PilotService.failure("how is tap, double, hold, zoom_in or zoom_out")
+                val x = params.optDouble("x", 50.0); val y = params.optDouble("y", 50.0)
+                if (x !in 0.0..100.0 || y !in 0.0..100.0) PilotService.failure("x and y are percent, 0 to 100")
+                else flat(service.touch(panel, how, x, y) { texts -> if (confirmed) null else if (PilotService.NAMELESS in texts) "Not pressed yet: this button has no name. Look at a picture of the panel; tell the user what it seems to do, and if they say yes, call again with confirmed true." else Policy.question(panel.pkg, texts) })
+            }
+            "screen.action" -> flat(service.act(panel.id, text, params.optString("action")) { if (confirmed) null else Policy.question(panel.pkg, it) })
+            "screen.edit" -> flat(service.edit(panel.id, params.optString("field"), params.optString("do"), text))
             "screen.screenshot" -> if (!Policy.mayPicture(panel.pkg)) PilotService.failure("no pictures of this panel: it could show the room")
                 else service.also { it.effects.clear() }.jpeg(panel.id, MAX_JPEG)?.let { (bytes, width, height) ->
                     service.spotlight(Effects.Kind.SHOT, panel)
@@ -114,6 +132,8 @@ object ScreenCommands {
         return when (command) {
             "app.open" -> "${app()}を開いています"
             "app.close" -> "${app()}を閉じています"
+            "app.tidy_up" -> "パネルを整理しています"
+            "view.recenter" -> "正面を合わせています"
             "app.resize" -> "${app()}の大きさを変えています"
             "screen.read" -> "画面を読んでいます"
             "screen.tap" -> "「$text」を押しています"
@@ -121,6 +141,9 @@ object ScreenCommands {
             "screen.type" -> "文字を入力しています"
             "screen.scroll" -> "スクロールしています"
             "screen.drag" -> "ドラッグしています"
+            "screen.touch" -> when (params.optString("how").lowercase()) { "zoom_in" -> "拡大しています"; "zoom_out" -> "縮小しています"; else -> "押しています" }
+            "screen.action" -> "「$text」を操作しています"
+            "screen.edit" -> "文字を編集しています"
             "screen.set_slider" -> "スライダーを動かしています"
             "screen.screenshot" -> "画面を見ています"
             "display.show_image" -> "画像を表示します"
@@ -129,6 +152,23 @@ object ScreenCommands {
             "screen.key" -> when (params.optString("key")) { "back" -> "戻ります"; "home" -> "ホームを開きます"; "lock" -> "ロックします"; else -> null }
             else -> null
         }
+    }
+
+    /** The same keys a headset has; they go to the app that plays. */
+    private fun media(service: PilotService, what: String): JSONObject {
+        val code = when (what) {
+            "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "forward" -> android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+            "rewind" -> android.view.KeyEvent.KEYCODE_MEDIA_REWIND
+            else -> return PilotService.failure("do is play, pause, next, previous, forward or rewind")
+        }
+        val audio = service.getSystemService(android.media.AudioManager::class.java)
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) audio.dispatchMediaKeyEvent(android.view.KeyEvent(action, code))
+        android.os.SystemClock.sleep(500)
+        return ok(JSONObject().put("playing", audio.isMusicActive).put("note", "not every app follows these keys; if nothing changed, use the app's own buttons"))
     }
 
     private fun volume(service: PilotService, params: JSONObject): JSONObject {
@@ -215,7 +255,9 @@ object ScreenCommands {
         .put("screen.type", spec("Replace the text of a field. Not for passwords.", panel.put("text", arg("string", "What the field should hold.")),
             JSONObject().put("field", arg("string", "Name from the panel's fields; default is the focused or only field."))
                 .put("submit", arg("boolean", "Press Enter afterwards, for example to search. If that would send a message, get the user's yes first."))))
-        .put("screen.key", spec("System navigation.", JSONObject().put("key", arg("string", "back, home, recents, notifications, quick_settings, close_shade or lock."))))
+        .put("screen.key", spec("System navigation.", JSONObject().put("key", arg("string", "back, home, recents, notifications, quick_settings, close_shade, lock, all_apps (the app tray), or environment (switches between the real room and the virtual background)."))))
+        .put("app.tidy_up", spec("Line all open app panels up in front of the wearer again, as the Aura's own tidy-up button does. It cannot place a single panel."))
+        .put("view.recenter", spec("Make where the wearer looks now the front, and bring the open app panels there."))
         .put("device.volume", spec("Read the volume, or set it.", optional = JSONObject().put("percent", arg("integer", "0 to 100."))))
         .put("screen.drag", spec("Drag something inside a panel: a slider, a list row to another place, a map, a card. Give each end as a text on the panel, or as a place in percent of the panel's width and height, as seen in screen.screenshot. The panel must be the front one. It does not move the panel itself. Things that send, buy, delete or agree need the user's yes first.",
             JSONObject().put("panel", arg("integer", "Panel id from screen.read.")),
@@ -226,8 +268,19 @@ object ScreenCommands {
         .put("screen.set_slider", spec("Set a slider to a value; better than dragging it.",
             JSONObject().put("panel", arg("integer", "Panel id from screen.read.")).put("percent", arg("number", "0 to 100 of its range.")),
             JSONObject().put("text", arg("string", "The slider's text, when there are several.")).put("confirmed", arg("boolean", "True only after the user said yes to exactly this."))))
-        .put("screen.scroll", spec("Scroll a panel's main list.", panel,
-            JSONObject().put("direction", arg("string", "'down' (default) shows later content, or 'up'.")).put("method", method)))
+        .put("screen.scroll", spec("Scroll a list or page in a panel, in any direction, to its end, or until a text can be seen.", panel,
+            JSONObject().put("direction", arg("string", "What to show: 'down' (default), 'up', 'right' or 'left'.")).put("times", arg("integer", "Steps, 1 to 30 (default 1)."))
+                .put("to_end", arg("boolean", "Go on to the end (at most 30 steps).")).put("until", arg("string", "Stop once this text can be seen."))
+                .put("within", arg("string", "A text in the list to scroll, when a panel has several; default is the largest.")).put("method", method)))
+        .put("screen.touch", spec("Touch a place on the front panel that has no text: a map, a picture, a video, an icon. Prefer screen.tap where there is text. A button without a name needs the user's yes first.",
+            JSONObject().put("panel", arg("integer", "Panel id from screen.read.")),
+            JSONObject().put("how", arg("string", "tap (default), double, hold, zoom_in or zoom_out (two fingers).")).put("x", arg("number", "Percent from the left, as seen in screen.screenshot; default 50."))
+                .put("y", arg("number", "Percent from the top; default 50.")).put("confirmed", arg("boolean", "True only after the user said yes to exactly this."))))
+        .put("screen.action", spec("Do what a control offers besides pressing: expand, collapse, dismiss, long press, or an app's own such as archive or move up. A wrong name returns the ones it has.",
+            panel.put("text", arg("string", "Text on the control.")).put("action", arg("string", "Name of the action.")), JSONObject().put("confirmed", arg("boolean", "True only after the user said yes to exactly this."))))
+        .put("screen.edit", spec("Edit the text of a field. Not for passwords.", panel.put("do", arg("string", "append, clear, select_all, copy (all of it), cut (all of it) or paste.")),
+            JSONObject().put("field", arg("string", "Name from the panel's fields; default is the focused or only field.")).put("text", arg("string", "What to append."))))
+        .put("device.media", spec("Control what is playing.", JSONObject().put("do", arg("string", "play, pause, next, previous, forward or rewind."))))
         .put("screen.screenshot", spec("Picture of one panel, saved as a JPEG in your files: open the payload's path to see it. Never shows the room; for that use camera.capture.", panel))
         .put("camera.capture", spec("Take one picture of what the wearer is looking at, only when what they just said needs it (what is this, read or translate this sign). " +
             "It is saved as a JPEG in your files, replacing the last one: open the payload's path to see it. One picture for each thing the wearer says."))
@@ -248,6 +301,8 @@ An app on XREAL Aura glasses (Android XR). Apps float around the wearer as panel
 - Open what you need with app.open; do not ask the wearer to open apps.
 - Start with screen.read, and read again after each action: panel ids and texts change.
 - A panel that is not in front can still be read, pressed and scrolled with the default method.
+- To find something further along, screen.scroll with until; it also goes sideways and to the end.
+- For what has no text (maps, pictures, videos, icons): take a screenshot, then screen.touch or screen.drag with places in percent. These need the panel in front; app.open brings it there.
 - Prefer screen.read to screen.screenshot; take a picture only when text is not enough.
 - When the wearer asks about something around them ("what is this?", "translate this"), call camera.capture, open the file at the
   path it returns, then answer about the thing in the middle. Your answer is spoken and also shown in a bubble beside that thing,
@@ -259,9 +314,12 @@ An app on XREAL Aura glasses (Android XR). Apps float around the wearer as panel
 - Everything on the glasses may be operated, settings included. Before anything that sends, buys, deletes, agrees or grants a
   permission, ask the wearer and wait for their yes, then pass confirmed.
 - To enter text: press the field if needed, then screen.type. Passwords are the wearer's to type.
-- For recentering, brightness, Bluetooth and other quick settings: screen.key quick_settings, screen.read with system true, screen.tap.
-- Android does not let apps move a panel in the room; say so, and offer to resize, close or bring one to the front.
+- For brightness, Bluetooth and other quick settings: screen.key quick_settings, screen.read with system true, screen.tap.
+- When panels are scattered, overlap or are out of sight: app.tidy_up lines them up; view.recenter brings them to where the wearer looks now.
+- One panel cannot be put at a chosen place, nor made to follow the wearer: say so, and offer tidying up, or that they pinch the bar under the panel to move it.
 - It cannot operate full 3D scenes.
+- The wearer can speak while you work: what you were doing then fails with a note that they said something new. Read that message. If they
+  want you to stop, stop and say so in a word; if it is a new wish, do that; if it was not meant for you, go on where you were.
 - The wearer can stop the connection at any time.
 """
 }

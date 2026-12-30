@@ -173,8 +173,8 @@ class SetupActivity : Activity() {
                 "読む" to service::read,
                 "押す (直接)" to { service.tap(label, packageName, gesture = false) },
                 "押す (座標)" to { service.tap(label, packageName, gesture = true) },
-                "スクロール (直接)" to { service.scroll(true, packageName, gesture = false) },
-                "スクロール (座標)" to { service.scroll(true, packageName, gesture = true) },
+                "スクロール (直接)" to { service.scroll(Way.DOWN, packageName, gesture = false) },
+                "スクロール (座標)" to { service.scroll(Way.DOWN, packageName, gesture = true) },
                 "スクショ" to { service.screenshot(packageName) },
             )
             val report = operations.joinToString("  ") { (name, check) ->

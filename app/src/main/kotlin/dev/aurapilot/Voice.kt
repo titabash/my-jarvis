@@ -24,7 +24,8 @@ import kotlin.concurrent.thread
 
 /**
  * Talking with the Muse. The microphone is on from the user's press or wake word until they stop speaking, and again for
- * a few seconds after each answer so that they can go on. Recordings are kept in memory only.
+ * a few seconds after each answer so that they can go on. It is also on while the Muse works, so that they can stop it
+ * or say something new; only then are words sent. Recordings are kept in memory only.
  */
 internal class Voice(private val context: Context, private val changed: () -> Unit, private val mayListen: () -> Boolean) {
     enum class State { IDLE, LISTENING, SENDING, THINKING, SPEAKING }
@@ -34,6 +35,18 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         /** What the user just said may be answered with one picture, if it needs one. */
         @Volatile var pictureLeft = false
         @Volatile var sendNow = false
+        /** Said while the Muse worked, to be sent. */
+        val more = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
+        @Volatile var interruptions = 0
+    }
+    /** The user is speaking while the Muse works, until their words are sent. */
+    @Volatile var interrupting = false
+        private set
+    @Volatile private var wordsAt = 0L
+    @Volatile private var stoppedAt = 0L
+    /** Why the Muse must not operate anything now, or null. */
+    fun operatingBlocked() = android.os.SystemClock.uptimeMillis().let { now ->
+        operatingBlocked(interrupting, if (wordsAt > 0) now - wordsAt else null, if (stoppedAt > 0) now - stoppedAt else null)
     }
     @Volatile private var talk: Talk? = null
     @Volatile var state = State.IDLE
@@ -48,7 +61,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         when {
             current == null -> begin(null, chat() ?: return show(State.IDLE, "接続してから話してください"), cue)
             state == State.LISTENING -> current.sendNow = true
-            else -> cancel()
+            else -> { stoppedAt = android.os.SystemClock.uptimeMillis(); cancel() }
         }
     }
 
@@ -70,6 +83,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
     @Synchronized fun cancel() {
         talk?.cancelled = true
         talk = null
+        interrupting = false
         if (state != State.IDLE) show(State.IDLE, message)
     }
 
@@ -113,6 +127,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
                 talk.pictureLeft = true
                 answered = false
                 asked = android.os.SystemClock.uptimeMillis()
+                stoppedAt = 0
                 show(talk, State.SENDING, "送っています…")
                 answer(talk, chat, recording)
                 talk.pictureLeft = false
@@ -139,21 +154,85 @@ internal class Voice(private val context: Context, private val changed: () -> Un
     /** Sends the recording and returns when every answer to it has been spoken. */
     private fun answer(talk: Talk, chat: Chat, recording: ByteArray) {
         val speaker = Executors.newSingleThreadExecutor()
+        val unread = java.util.concurrent.atomic.AtomicInteger() // answers still to be spoken
+        var working = true
+        val ears = thread(name = "ears", isDaemon = true) { overhear(talk) { working && !talk.cancelled } }
         try {
             chat.ask(recording, { talk.cancelled }, {
                 mark("words sent, ${recording.size / 1024} KB")
                 show(talk, State.THINKING, "考えています…")
                 speaker.execute { if (!talk.cancelled) chime(SENT) } // in line before the answer, so they never overlap
-            }) { id, text ->
+            }, more = talk.more::poll, onMore = { sent ->
+                mark(if (sent) "more words sent" else "more words not sent")
+                if (sent) { talk.pictureLeft = true; answered = false }
+                wordsAt = android.os.SystemClock.uptimeMillis()
+                synchronized(this) { if (this.talk === talk) { interrupting = false; show(State.THINKING, if (sent) "考えています…" else "聞き取った言葉を送れませんでした") } }
+                if (sent) thread(name = "sent", isDaemon = true) { chime(SENT) }
+            }, speaking = { interrupting || unread.get() > 0 }) { id, text ->
                 mark("answer, ${text.length} letters")
                 answered = true
                 show(talk, State.THINKING, text)
-                speaker.execute { speak(talk, chat, id, text) }
+                val before = talk.interruptions
+                unread.incrementAndGet()
+                speaker.execute { try { speak(talk, chat, id, text) { talk.cancelled || talk.interruptions != before } } finally { unread.decrementAndGet() } }
             }
         } finally {
+            working = false
+            ears.join(1_000) // the microphone is free again before the next recording
             speaker.shutdown()
             speaker.awaitTermination(5, TimeUnit.MINUTES)
         }
+    }
+
+    /**
+     * Listens while the Muse works and speaks, so that the user can stop it or say something new. Nothing but speech is
+     * kept. The glasses' own sound hardly reaches their microphones: 62 at most, where [EndOfSpeech] takes 250 for a voice.
+     */
+    private fun overhear(talk: Talk, live: () -> Boolean) {
+        fun may() = (state == State.THINKING || state == State.SPEAKING) && !looking && mayListen()
+        try {
+            while (live() && talk.interruptions < MAX_INTERRUPTIONS) {
+                Thread.sleep(200)
+                if (interrupting || !may()) continue
+                val recorder = recorder()
+                var words: ByteArray? = null
+                try {
+                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) runCatching { android.media.audiofx.AcousticEchoCanceler.create(recorder.audioSessionId)?.enabled = true }
+                    recorder.startRecording()
+                    words = overhearOnce(talk, recorder) { live() && (interrupting || may()) }
+                } finally {
+                    recorder.release()
+                    level = 0f
+                    if (words == null && interrupting) { interrupting = false; changed() }
+                }
+                words?.let { talk.more += it }
+            }
+        } catch (e: Exception) { Log.w("AuraPilot", "not listening while working: ${e.message}") }
+    }
+
+    private fun overhearOnce(talk: Talk, recorder: AudioRecord, go: () -> Boolean): ByteArray? {
+        val piece = ShortArray(SAMPLE_RATE / 20)
+        val kept = java.util.ArrayDeque<ShortArray>()
+        var speech = EndOfSpeech(EndOfSpeech.FOLLOW_UP_MS, EndOfSpeech.OVERHEARD_MS)
+        while (go()) {
+            val got = recorder.read(piece, 0, piece.size)
+            if (got <= 0) throw IOException("マイクを使えません")
+            kept += piece.copyOf(got)
+            val verdict = speech.add(piece, got)
+            if (!speech.heard) while (kept.size > LEAD_PIECES) kept.removeFirst()
+            else if (!interrupting) synchronized(this) {
+                if (this.talk !== talk || talk.cancelled) return null
+                talk.interruptions++; interrupting = true; mark("the wearer breaks in, loudness ${speech.loudness.toInt()}"); changed()
+            }
+            if (interrupting) level = (speech.loudness / 4_000).toFloat().coerceIn(0f, 1f)
+            if (verdict == EndOfSpeech.Verdict.NOTHING_SAID) speech = EndOfSpeech(EndOfSpeech.FOLLOW_UP_MS, EndOfSpeech.OVERHEARD_MS)
+            if (verdict == EndOfSpeech.Verdict.FINISHED) {
+                val bytes = ByteBuffer.allocate(kept.sumOf { it.size } * 2).order(ByteOrder.LITTLE_ENDIAN)
+                kept.forEach { bytes.asShortBuffer().put(it); bytes.position(bytes.position() + it.size * 2) }
+                return wav(bytes.array())
+            }
+        }
+        return null
     }
 
     /** The user's words as WAV, or null when nothing was said. */
@@ -182,17 +261,18 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         } finally { recorder.release(); level = 0f }
     }
 
-    private fun speak(talk: Talk, chat: Chat, id: String, text: String) {
-        if (talk.cancelled) return
+    /** Speaks an answer unless and until it is [unwanted]. */
+    private fun speak(talk: Talk, chat: Chat, id: String, text: String, unwanted: () -> Boolean) {
+        if (unwanted()) return
         try {
-            val mp3 = chat.speech(id) { talk.cancelled }
-            if (talk.cancelled) return
+            val mp3 = chat.speech(id, unwanted)
+            if (unwanted()) return
             mark("speech ready")
             show(talk, State.SPEAKING, text)
-            play(mp3, talk)
+            play(mp3, unwanted)
             show(talk, State.THINKING, text)
         } catch (e: Exception) {
-            if (talk.cancelled) return
+            if (unwanted()) return
             Log.w("AuraPilot", "speech failed: ${e.message}")
             show(talk, State.THINKING, "$text\n(声にできませんでした: ${e.message})")
         }
@@ -212,7 +292,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
     }
 
     /** Marks something being operated, while nothing is being said or recorded. */
-    fun tick() { if (state == State.THINKING) thread(name = "tick", isDaemon = true) { chime(TICK) } }
+    fun tick() { if (state == State.THINKING && !interrupting) thread(name = "tick", isDaemon = true) { chime(TICK) } }
 
     /** Something came into view during a scan. Never while recording, which would hear it. */
     fun blip() { if (state != State.LISTENING) thread(name = "blip", isDaemon = true) { chime(TICK) } }
@@ -221,7 +301,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
     /** The user has just asked something, so the agent may do things in the room for them. */
     val isAnswering get() = state == State.SENDING || state == State.THINKING || state == State.SPEAKING
 
-    private fun play(mp3: ByteArray, talk: Talk) {
+    private fun play(mp3: ByteArray, unwanted: () -> Boolean) {
         val done = CompletableFuture<Boolean>()
         val player = MediaPlayer()
         try {
@@ -233,7 +313,7 @@ internal class Voice(private val context: Context, private val changed: () -> Un
             val meter = runCatching { Visualizer(player.audioSessionId).apply { measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS; enabled = true } }.getOrNull()
             try {
                 player.start()
-                while (!talk.cancelled && !done.isDone) { level = loudness(meter); Thread.sleep(50) }
+                while (!unwanted() && !done.isDone) { if (!interrupting) level = loudness(meter); Thread.sleep(50) }
             } finally { meter?.release(); level = 0f }
             if (done.isDone && !done.get()) throw IOException("再生できません")
         } finally { player.release() }
@@ -268,6 +348,8 @@ internal class Voice(private val context: Context, private val changed: () -> Un
         private val LISTENING = 880 to 1320
         private val SENT = 1320 to 880
         private val TICK = 1_760 to 2_640
+        private const val MAX_INTERRUPTIONS = 5 // for each request, so that a conversation nearby cannot keep breaking in
+        private const val LEAD_PIECES = 20 // one second before the words
         private const val MAX_TURNS = 10 // so that a television cannot keep a conversation going
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT

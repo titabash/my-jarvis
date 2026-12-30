@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 const val SAMPLE_RATE = 16_000
 
 /** Decides from the loudness of each short piece of sound when the user has finished speaking. */
-class EndOfSpeech(private val startWaitMs: Int = START_WAIT_MS) {
+class EndOfSpeech(private val startWaitMs: Int = START_WAIT_MS, private val minVoiceMs: Int = MIN_VOICE_MS) {
     enum class Verdict { GO_ON, FINISHED, NOTHING_SAID }
     private var quietest = Double.MAX_VALUE
     private var totalMs = 0
@@ -15,7 +15,7 @@ class EndOfSpeech(private val startWaitMs: Int = START_WAIT_MS) {
     private var silentMs = 0
     var loudness = 0.0
         private set
-    val heard get() = voicedMs >= MIN_VOICE_MS
+    val heard get() = voicedMs >= minVoiceMs
 
     fun add(samples: ShortArray, size: Int): Verdict {
         val ms = size * 1000 / SAMPLE_RATE
@@ -35,6 +35,8 @@ class EndOfSpeech(private val startWaitMs: Int = START_WAIT_MS) {
         const val MAX_MS = 40_000
         /** How long the user may take to go on after an answer. */
         const val FOLLOW_UP_MS = 20_000
+        /** Enough for a single short word such as ストップ, of which little more than two vowels is loud. */
+        const val OVERHEARD_MS = 150
         private const val MIN_LOUDNESS = 250.0
         private const val MIN_VOICE_MS = 200
         private const val END_SILENCE_MS = 1_400
@@ -47,3 +49,12 @@ fun wav(pcm: ByteArray): ByteArray = ByteBuffer.allocate(44 + pcm.size).order(By
     .put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray()).putInt(16)
     .putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2).putShort(2).putShort(16)
     .put("data".toByteArray()).putInt(pcm.size).put(pcm).array()
+
+/** Why the Muse may not operate the glasses just now, or null. Times are since then, or null when it never happened. */
+fun operatingBlocked(speaking: Boolean, sinceWordsMs: Long?, sinceStopMs: Long?): String? = when {
+    speaking -> "the wearer is saying something new; stop here, wait for their message and do what it says"
+    sinceStopMs != null && sinceStopMs < 60_000 -> "the wearer stopped this; do nothing more until they ask again"
+    // Commands decided on before the Muse could read the new words.
+    sinceWordsMs != null && sinceWordsMs < 1_500 -> "the wearer just said something new; read their latest message first and do what it says"
+    else -> null
+}

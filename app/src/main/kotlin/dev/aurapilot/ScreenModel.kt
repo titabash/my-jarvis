@@ -10,7 +10,10 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 
 data class UiText(val displayId: Int, val windowId: Int, val pkg: String, val text: String, val box: Box)
 
-data class Swipe(val x: Int, val fromY: Int, val toY: Int)
+data class Swipe(val fromX: Int, val fromY: Int, val toX: Int, val toY: Int)
+
+/** Where the content to show lies: DOWN shows what is further down, so the finger moves up. */
+enum class Way { DOWN, UP, RIGHT, LEFT }
 
 /** One window; Android XR stacks panels that look apart in the room on the same coordinates. */
 data class Panel(val displayId: Int, val id: Int, val pkg: String, val active: Boolean, val box: Box)
@@ -45,13 +48,21 @@ fun gestureBlocker(target: Panel?, x: Int, vararg ys: Int): String? = when {
     else -> null
 }
 
-/** [forward] shows later content, so the finger moves up. */
-fun swipeIn(box: Box, forward: Boolean): Swipe {
+/** A finger's way across the middle half of a box that shows what lies [way]. */
+fun swipeIn(box: Box, way: Way): Swipe {
+    val width = box.right - box.left
     val height = box.bottom - box.top
-    val low = box.top + height * 3 / 4
-    val high = box.top + height / 4
-    return if (forward) Swipe(box.centerX, low, high) else Swipe(box.centerX, high, low)
+    val (x, y) = box.centerX to box.centerY
+    return when (way) {
+        Way.DOWN -> Swipe(x, box.top + height * 3 / 4, x, box.top + height / 4)
+        Way.UP -> Swipe(x, box.top + height / 4, x, box.top + height * 3 / 4)
+        Way.RIGHT -> Swipe(box.left + width * 3 / 4, y, box.left + width / 4, y)
+        Way.LEFT -> Swipe(box.left + width / 4, y, box.left + width * 3 / 4, y)
+    }
 }
+
+/** Which windows a touch reaches first: the one with the input focus, or, when none has it, the one last touched. */
+fun inFront(focused: Boolean, active: Boolean, anyFocused: Boolean) = if (anyFocused) focused else active
 
 /** A place given in percent of a panel's width and height, as seen in its picture; always inside the panel. */
 fun pointIn(box: Box, x: Double, y: Double): Pair<Int, Int> =

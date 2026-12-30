@@ -7,8 +7,11 @@ import org.json.JSONObject
  * The Muse's answer to one message of ours, read from its chat events. Follows the rules of Meta's muse_turn.py for a
  * shared chat: a message that names another request as its parent is not ours.
  */
-internal class Turn(private val messageId: String, private val session: String?, private var changedMs: Long) {
+internal class Turn(messageId: String, private val session: String?, private var changedMs: Long) {
     class Reply(val id: String) { var text = ""; var done = false }
+    private val asked = hashSetOf(bare(messageId))
+    /** Messages sent while the Muse worked that it has not answered yet. */
+    private val open = HashSet<String>()
     private val byId = LinkedHashMap<String, Reply>()
     private val foreign = HashSet<String>()
     private var busy = false
@@ -23,7 +26,10 @@ internal class Turn(private val messageId: String, private val session: String?,
         val name = event.optString("event")
         val parent = payload.text("reply_to_message_id") ?: payload.text("parent_message_id")
         when (name) {
-            "agent.status", "task.status" -> if (parent == null || ours(parent)) { status(name, payload); changedMs = nowMs }
+            "agent.status", "task.status" -> if (parent == null || ours(parent)) {
+                status(name, payload); changedMs = nowMs
+                if (finished && parent != null) open -= bare(parent)
+            }
             "delta.message_start", "delta.text_append", "delta.message_done", "message.assistant" -> {
                 val id = payload.text("message_id") ?: event.text("message_id") ?: payload.text("id") ?: return
                 if (message(name, id, parent, payload)) changedMs = nowMs
@@ -31,7 +37,10 @@ internal class Turn(private val messageId: String, private val session: String?,
         }
     }
 
-    private fun ours(parent: String) = bare(parent) == bare(messageId) || bare(parent) in byId
+    /** One more message of ours joins the turn; the Muse may answer it by itself or together with the earlier ones. */
+    fun join(id: String, nowMs: Long) { asked += bare(id); open += bare(id); finished = false; changedMs = nowMs }
+
+    private fun ours(parent: String) = bare(parent) in asked || bare(parent) in byId
 
     private fun status(name: String, payload: JSONObject) {
         val status = payload.text("status")
@@ -54,7 +63,7 @@ internal class Turn(private val messageId: String, private val session: String?,
         if (name == "message.assistant" || name == "delta.message_done" && !reply.done) {
             val ready = name == "delta.message_done" || payload.opt("display_text_ready") != false
             finalText(payload, key)?.let { if (ready || it.isNotEmpty() && !reply.done) reply.text = it }
-            if (ready) reply.done = true
+            if (ready) { reply.done = true; if (named != null) open -= bare(named) }
         }
         require(reply.text.length <= MAX_TEXT && byId.size <= MAX_REPLIES) { "the answer is too large" }
         return true
@@ -64,6 +73,7 @@ internal class Turn(private val messageId: String, private val session: String?,
     fun complete(nowMs: Long, commandMs: Long): Boolean {
         if (busy || byId.values.any { !it.done }) return false
         val quiet = nowMs - maxOf(changedMs, commandMs)
+        if (open.isNotEmpty() && quiet < OPEN_MS) return false
         return quiet >= if (finished) FINISHED_QUIET_MS else if (byId.values.any { it.text.isNotBlank() }) QUIET_MS else SILENT_MS
     }
 
@@ -74,6 +84,7 @@ internal class Turn(private val messageId: String, private val session: String?,
         private const val MAX_REPLIES = 32
         private const val FINISHED_QUIET_MS = 1_500L
         private const val QUIET_MS = 3_500L // Meta's client waits 8 s; here the user is waiting to go on
+        private const val OPEN_MS = 30_000L // as in Meta's client
         private const val SILENT_MS = 60_000L
 
         private fun bare(id: String) = id.removePrefix("assistant-msg-")

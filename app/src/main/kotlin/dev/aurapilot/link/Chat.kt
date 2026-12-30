@@ -9,9 +9,11 @@ import org.json.JSONObject
 internal class Chat(private val session: LinkSession, private val nodeId: String) {
     /**
      * Sends [wav] and returns when the Muse is done answering. [onReply] gets each finished reply once, in order; the
-     * Muse can say something, operate the glasses, then say more.
+     * Muse can say something, operate the glasses, then say more. [more] gives recordings to add while it works, and
+     * [onMore] tells whether one arrived; the turn does not end while [speaking].
      */
-    fun ask(wav: ByteArray, cancelled: () -> Boolean, onSent: () -> Unit = {}, onReply: (id: String, text: String) -> Unit) {
+    fun ask(wav: ByteArray, cancelled: () -> Boolean, onSent: () -> Unit = {}, more: () -> ByteArray? = { null },
+            onMore: (sent: Boolean) -> Unit = {}, speaking: () -> Boolean = { false }, onReply: (id: String, text: String) -> Unit) {
         // Listening starts first, so that no answer is missed. Events wait in the stream until the message has its id.
         val events = session.request("POST", "/chat/subscribe", "{}".toByteArray(),
             listOf("Content-Type" to JSON, "Accept" to "application/x-ndjson"), MAX_EVENTS)
@@ -20,12 +22,18 @@ internal class Chat(private val session: LinkSession, private val nodeId: String
             val turn = Turn(send(wav, cancelled), null, now())
             onSent()
             val told = HashSet<String>()
-            val until = now() + LONGEST_MS
+            var until = now() + LONGEST_MS
             while (!cancelled() && now() < until) {
+                // Events wait in the stream meanwhile, so none can name the new message before it is known here.
+                more()?.let { wav ->
+                    val id = try { send(wav, cancelled) } catch (e: IOException) { null }
+                    if (id != null) { turn.join(id, now()); until = now() + LONGEST_MS }
+                    onMore(id != null)
+                }
                 events.readLine(TICK_MS)?.takeIf { it.isNotBlank() }
                     ?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { turn.feed(it, now()) }
                 turn.replies.filter { it.done && it.text.isNotBlank() && told.add(it.id) }.forEach { onReply(it.id, it.text) }
-                if (turn.complete(now(), session.lastCommandMs)) {
+                if (!speaking() && turn.complete(now(), session.lastCommandMs)) {
                     if (told.isEmpty()) throw IOException("no reply")
                     return
                 }
