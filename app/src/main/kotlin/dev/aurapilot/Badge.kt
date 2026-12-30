@@ -19,7 +19,7 @@ class Badge(private val service: AccessibilityService) {
     private val main = Handler(Looper.getMainLooper())
     private val windows = service.getSystemService(WindowManager::class.java)
     private var core: CoreView? = null
-    private var sheet: View? = null
+    private var corner: View? = null
     private var notice: TextView? = null
     private val refresh: () -> Unit = { main.post(::sync) }
 
@@ -38,11 +38,12 @@ class Badge(private val service: AccessibilityService) {
             view.presence = 0f
             view.onGone = ::remove
             // Android XR cuts one panel to the size of everything drawn here and keeps its middle in front of the eyes.
-            // So an empty sheet that lets every touch through carries the core in its corner, away from the middle.
-            val sheet = View(service).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            // So an empty dot in the opposite corner keeps the core away from the middle. It must stay a dot: a sheet over
+            // the whole size stopped the hands' rays on their way to the apps behind it, though it was set to take no touches.
+            val corner = View(service).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             try {
-                windows.addView(sheet, layout(WIDTH, HEIGHT).apply { title = "Agent sheet" })
-                this.sheet = sheet
+                windows.addView(corner, layout(DOT, DOT).apply { title = "Agent corner"; x = WIDTH - DOT; y = HEIGHT - DOT })
+                this.corner = corner
                 windows.addView(view, layout(CORE, CORE).apply { title = "Agent core" })
                 core = view
             } catch (e: RuntimeException) { Log.w("AuraPilot", "no core: $e"); return remove() }
@@ -94,9 +95,9 @@ class Badge(private val service: AccessibilityService) {
 
     private fun remove() {
         showNotice(null)
-        listOfNotNull(core, sheet).forEach { runCatching { windows.removeView(it) } }
+        listOfNotNull(core, corner).forEach { runCatching { windows.removeView(it) } }
         core = null
-        sheet = null
+        corner = null
     }
 
     internal companion object {
@@ -107,6 +108,7 @@ class Badge(private val service: AccessibilityService) {
         private const val WIDTH = 1_240
         private const val HEIGHT = 660
         private const val CORE = 160
+        private const val DOT = 2
         private const val CAPTION_MS = 2_600L
     }
 }
